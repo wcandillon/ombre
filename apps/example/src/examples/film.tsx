@@ -1,3 +1,5 @@
+// Forked from https://compute.toys/view/3203
+
 import {
   abs,
   atan2,
@@ -29,10 +31,10 @@ import {
 // keep their density (position-based fluids), stay flat against their
 // neighbors, and turn to agree with them. Shells that bounce, spin, or fuse.
 //
-// Forked from https://compute.toys/view/3203, a Slang program. There, the
-// state is a set of buffers that one dispatch rewrites in phases. Here, every
-// phase is a pass that returns one field of every particle: a grid of 64 by 64,
-// that stays on the GPU from one frame to the next. Eleven passes per frame.
+// In the original, the state is a set of buffers that one dispatch rewrites in
+// phases. Here, every phase is a pass that returns one field of every particle:
+// a grid of 64 by 64, that stays on the GPU from one frame to the next. Eleven
+// passes per frame.
 
 // --- Parameters (edit me) -----------------------------------------------------
 
@@ -382,7 +384,12 @@ const spin = (
 
 // --- The picture --------------------------------------------------------------
 
-const RESOLUTION = 256;
+/**
+ * The largest picture, in pixels. Each pixel looks at every particle, so the
+ * picture costs pixels × particles: the playground asks for more on a large
+ * screen, and gets this.
+ */
+const MAX_RESOLUTION = 512;
 const FOCAL = 2.0702;
 
 /** Where the camera is, and where it looks. */
@@ -394,7 +401,7 @@ interface Camera {
 }
 
 /** Where each particle lands on the picture: its center, its depth, and its radius in pixels. */
-const project = (positions: Grid<Vec4>, camera: Camera) =>
+const project = (positions: Grid<Vec4>, camera: Camera, resolution: number) =>
   compute([SIDE, SIDE], (cell) => {
     "use gpu";
     const v = positions.at(cell).xyz - camera.eye;
@@ -404,13 +411,13 @@ const project = (positions: Grid<Vec4>, camera: Camera) =>
     }
     const ndc = vec2(dot(camera.side, v), dot(camera.up, v)) * (FOCAL / depth);
     const size = clamp(
-      (RESOLUTION * 0.42) / depth,
-      (1.5 * RESOLUTION) / 720,
-      (26 * RESOLUTION) / 720,
+      (resolution * 0.42) / depth,
+      (1.5 * resolution) / 720,
+      (26 * resolution) / 720,
     );
     return vec4(
-      (ndc.x * 0.5 + 0.5) * RESOLUTION,
-      (0.5 - 0.5 * ndc.y) * RESOLUTION,
+      (ndc.x * 0.5 + 0.5) * resolution,
+      (0.5 - 0.5 * ndc.y) * resolution,
       depth,
       0.5 * size,
     );
@@ -419,17 +426,18 @@ const project = (positions: Grid<Vec4>, camera: Camera) =>
 /**
  * Each pixel finds the nearest particle that covers it, and shades it as a
  * small sphere, in the color of its director. Without atomics, a pixel looks
- * at every particle: the Slang version splats them with an atomic min instead.
+ * at every particle: the original splats them with an atomic min instead.
  */
 const image = (
   projected: Grid<Vec4>,
   directions: Grid<Vec4>,
   camera: Camera,
+  resolution: number,
 ) =>
-  compute([RESOLUTION, RESOLUTION], (pixel) => {
+  compute([resolution, resolution], (pixel) => {
     "use gpu";
     const at = pixel + 0.5;
-    const uv = at / RESOLUTION - 0.5;
+    const uv = at / resolution - 0.5;
     let color = mix(
       vec3(0.016, 0.02, 0.03),
       vec3(0.043, 0.055, 0.082),
@@ -516,7 +524,8 @@ const look = (mouse?: Mouse): Camera => {
   };
 };
 
-export const render = (_time: number, mouse?: Mouse) => {
+export const render = (_time: number, mouse?: Mouse, size = 256) => {
+  const resolution = Math.min(size, MAX_RESOLUTION);
   if (!positions || !directions || !velocities || !spins || !rests) {
     positions = seed(0, RADIUS);
     directions = seed(1, RADIUS);
@@ -535,5 +544,10 @@ export const render = (_time: number, mouse?: Mouse) => {
     directions = turned;
   }
   const camera = look(mouse);
-  return image(project(positions, camera), directions, camera);
+  return image(
+    project(positions, camera, resolution),
+    directions,
+    camera,
+    resolution,
+  );
 };

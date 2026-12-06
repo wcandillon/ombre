@@ -186,6 +186,43 @@ const layoutOf = (t: GType): Layout => {
 
 // --- One WGSL module ----------------------------------------------------------
 
+/**
+ * Names that a program may use but WGSL refuses: its keywords and reserved
+ * words (`ref`, `target`, `filter`, `self`...), and the names of the built-in
+ * functions and types the compiler writes itself, which a local of that name
+ * would hide (`mod` is written with `floor`).
+ */
+const RESERVED = new Set(
+  `alias break case const const_assert continue continuing default diagnostic
+  discard else enable false fn for if let loop override requires return struct
+  switch true var while NULL Self abstract active alignas alignof as asm
+  asm_fragment async attribute auto await become binding_array cast catch class
+  co_await co_return co_yield coherent column_major common compile
+  compile_fragment concept const_cast consteval constexpr constinit crate
+  debugger decltype delete demote demote_to_helper do dynamic_cast enum explicit
+  export extends extern external fallthrough filter final finally friend from
+  fxgroup get goto groupshared highp impl implements import inline instanceof
+  interface layout lowp macro macro_rules match mediump meta mod module move mut
+  mutable namespace new nil noexcept noinline nointerpolation non_coherent
+  noncoherent noperspective null nullptr of operator package packoffset
+  partition pass patch pixelfragment precise precision premerge priv protected
+  pub public readonly ref regardless register reinterpret_cast require resource
+  restrict self set shared sizeof smooth snorm static static_assert static_cast
+  std subroutine super target template this thread_local throw trait try type
+  typedef typeid typename typeof union unless unorm unsafe unsized use using
+  varying virtual volatile wgsl where with writeonly yield
+  abs acos acosh all any array arrayLength asin asinh atan atan2 atanh bitcast
+  bool ceil clamp cos cosh cross degrees determinant distance dot exp exp2
+  f32 faceForward floor fma fract i32 inverseSqrt length log log2 max min mix
+  normalize pow radians reflect refract round saturate select sign sin sinh
+  smoothstep sqrt step tan tanh trunc u32 vec2f vec3f vec4f vec2u vec3u vec4u`.split(
+    /\s+/,
+  ),
+);
+
+/** The name a program gave, as WGSL can take it: `ref` becomes `ref_`. */
+const wgslName = (name: string) => (RESERVED.has(name) ? `${name}_` : name);
+
 interface Value {
   /** The WGSL expression. Empty when the value takes no room (a whole array). */
   code: string;
@@ -356,8 +393,8 @@ export const compile = (
     return undefined;
   };
 
-  /** A number known when compiling: a literal, or a module constant that is one. */
-  const constant = (node: ts.Expression): number => {
+  /** The number `node` is, if it is known when compiling: a literal, or a module constant that is one. */
+  const knownNumber = (node: ts.Expression): number | undefined => {
     if (ts.isNumericLiteral(node)) {
       return Number(node.text);
     }
@@ -370,9 +407,9 @@ export const compile = (
       decl.initializer &&
       !enclosingFn(decl)
     ) {
-      return constant(decl.initializer);
+      return knownNumber(decl.initializer);
     }
-    return fail(node, "expected a number known when compiling");
+    return undefined;
   };
 
   // Types, from TypeScript's.
@@ -496,8 +533,11 @@ export const compile = (
     id: number;
     call: ts.CallExpression;
     kernel: FnNode;
-    width: number;
-    height: number;
+    /** The size of the grid, when it is known when compiling. */
+    width?: number;
+    height?: number;
+    /** What the CPU computes the size from, when the pass runs. */
+    size: ts.ArrayLiteralExpression;
     captures: ReturnType<typeof capturesOf>;
     /** What one cell holds, once compiled. */
     output?: GType;
@@ -528,8 +568,9 @@ export const compile = (
         id: sites.size,
         call: node,
         kernel,
-        width: constant(size.elements[0]),
-        height: constant(size.elements[1]),
+        width: knownNumber(size.elements[0]),
+        height: knownNumber(size.elements[1]),
+        size,
         captures: capturesOf(kernel),
       };
       sites.set(node, site);
@@ -598,7 +639,9 @@ export const compile = (
     const kept = fields.filter((field) => stored(field.type));
     const lines =
       kept.length > 0
-        ? kept.map((field) => `  ${field.name}: ${typeName(m, field.type)},`)
+        ? kept.map(
+            (field) => `  ${wgslName(field.name)}: ${typeName(m, field.type)},`,
+          )
         : ["  _pad: u32,"];
     m.decls.set(name, `struct ${name} {\n${lines.join("\n")}\n}`);
   };
@@ -712,7 +755,7 @@ export const compile = (
         return fail(at, `${t.name} has no ${name}`);
       }
       return {
-        code: stored(field.type) ? `${value.code}.${name}` : "",
+        code: stored(field.type) ? `${value.code}.${wgslName(name)}` : "",
         type: field.type,
       };
     }
@@ -976,7 +1019,7 @@ export const compile = (
     const key = `${fn.name}(${args.map((arg) => typeKey(arg.type)).join(",")})`;
     let compiled = cx.m.functions.get(key);
     if (!compiled) {
-      const name = cx.m.unique(fn.name);
+      const name = cx.m.unique(wgslName(fn.name));
       const scope = new Scope();
       const params: string[] = [];
       fn.node.parameters.forEach((param, i) => {
@@ -1017,7 +1060,7 @@ export const compile = (
         const scope = new Scope();
         for (const capture of kind.captures) {
           scope.set(capture.symbol, {
-            code: `_env.${capture.name}`,
+            code: `_env.${wgslName(capture.name)}`,
             type: capture.type,
           });
         }
@@ -1179,7 +1222,7 @@ export const compile = (
       cx.m.elements.add(el);
       let returns: GType | undefined;
       const cases = el.kinds.map((kind) => {
-        const component = cx.m.unique(kind.component);
+        const component = cx.m.unique(wgslName(kind.component));
         const scope = new Scope();
         const [param] = kind.node.parameters;
         if (param) {
@@ -1265,9 +1308,10 @@ export const compile = (
             return fail(declaration, "a loop variable is a name with a value");
           }
           const value = expr(outer, declaration.initializer);
-          emit(outer, `var ${declaration.name.text} = ${value.code};`);
+          const name = wgslName(declaration.name.text);
+          emit(outer, `var ${name} = ${value.code};`);
           outer.scope.set(checker.getSymbolAtLocation(declaration.name)!, {
-            code: declaration.name.text,
+            code: name,
             type: value.type,
           });
         }
@@ -1314,7 +1358,7 @@ export const compile = (
         const named =
           !stored(value.type) || /^_?[A-Za-z][A-Za-z0-9_]*$/.test(value.code);
         if (ts.isIdentifier(declaration.name) && !(isConst && named)) {
-          const name = declaration.name.text;
+          const name = wgslName(declaration.name.text);
           emit(cx, `${isConst ? "let" : "var"} ${name} = ${value.code};`);
           cx.scope.set(checker.getSymbolAtLocation(declaration.name)!, {
             code: name,
@@ -1479,9 +1523,22 @@ export const compile = (
         });
       } else {
         values.push({ name: capture.name, type });
-        scope.set(capture.symbol, { code: `_values.${capture.name}`, type });
+        scope.set(capture.symbol, {
+          code: `_values.${wgslName(capture.name)}`,
+          type,
+        });
       }
     }
+
+    // The size of the grid: pasted in when it is known when compiling,
+    // otherwise sent by the runtime with the other values.
+    const known = site.width !== undefined && site.height !== undefined;
+    if (!known) {
+      values.push({ name: "_size", type: VEC2 });
+    }
+    const gridSize = known
+      ? `vec2u(${site.width}u, ${site.height}u)`
+      : "vec2u(_values._size)";
 
     m.decls.set("Ctx", "struct Ctx {\n  p: vec2f,\n  screen: vec2f,\n}");
     const kernelScope = new Scope(scope);
@@ -1526,13 +1583,14 @@ export const compile = (
       [
         "@compute @workgroup_size(8, 8)",
         "fn main(@builtin(global_invocation_id) id: vec3u) {",
-        `  if (id.x >= ${site.width}u || id.y >= ${site.height}u) {`,
+        `  let _size = ${gridSize};`,
+        "  if (id.x >= _size.x || id.y >= _size.y) {",
         "    return;",
         "  }",
         "  let _cell = vec2f(f32(id.x), f32(id.y));",
-        `  let _ctx = Ctx(_cell + 0.5, vec2f(${site.width}.0, ${site.height}.0));`,
+        "  let _ctx = Ctx(_cell + 0.5, vec2f(_size));",
         ...main.out,
-        `  _out[id.y * ${site.width}u + id.x] = ${result.code};`,
+        `  _out[id.y * _size.x + id.x] = ${result.code};`,
         "}",
       ].join("\n"),
     ].join("\n\n");
@@ -1571,11 +1629,13 @@ export const compile = (
       const visit = (node: ts.Node): ts.Node => {
         const site = ts.isCallExpression(node) ? sites.get(node) : undefined;
         if (site) {
-          // The kernel is gone: the pass is named, and given what its kernel captured.
+          // The kernel is gone: the pass is named, and given what its kernel
+          // captured and its size, computed on the CPU.
           const captures = record(site.captures.map((capture) => capture.name));
           return runtimeCall("compute", [
             f.createNumericLiteral(site.id),
             captures,
+            ts.visitNode(site.size, visit) as ts.Expression,
           ]);
         }
         if (isFn(node)) {

@@ -30,7 +30,8 @@ const playground = (): Plugin => ({
         res.setHeader("Content-Type", "application/json");
         try {
           const { js, manifest } = compile(file, { runtime });
-          const kernels = manifest.kernels.map(({ wgsl, width, height }) => ({
+          const kernels = manifest.kernels.map(({ wgsl, width, height, output }) => ({
+            output: { t: output.t },
             wgsl,
             width,
             height,

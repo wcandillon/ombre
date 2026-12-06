@@ -1,8 +1,6 @@
 // What the page does with a program: have it compiled, load its CPU half, and
 // call its `render` every frame.
 
-import { paintPasses, type PassPicture } from "./passes";
-
 /** What the dev server answers to /compile. */
 export interface Compiled {
   /** The CPU half: an ES module. */
@@ -10,7 +8,13 @@ export interface Compiled {
   /** The URL the program imports the language from. */
   runtime: string;
   /** The GPU half: one WGSL module per pass. */
-  kernels: { wgsl: string; width: number; height: number }[];
+  kernels: {
+    wgsl: string;
+    width?: number;
+    height?: number;
+    /** What one cell holds: `vec4f` for colors. */
+    output: { t: string };
+  }[];
 }
 
 interface Result {
@@ -28,6 +32,22 @@ interface TileElement {
 export interface Stats {
   modules: number;
   dispatches: number;
+}
+
+/** One of the pictures of a frame: a pass `render` returned. */
+export interface Picture {
+  /** Its key, when `render` returned several: what it says under it. */
+  label?: string;
+  /** Its size, which the program may have chosen smaller than asked. */
+  width: number;
+  height: number;
+}
+
+/** What one frame did. */
+export interface Frame {
+  /** How many passes it ran. */
+  passes: number;
+  pictures: Picture[];
 }
 
 export const compileSource = async (source: string): Promise<Compiled> => {
@@ -57,39 +77,113 @@ export interface Mouse {
   down: boolean;
 }
 
-/** Where the debug view draws every pass of a frame, and what a click on one does. */
-export interface Debug {
-  passes: HTMLElement;
-  pick: (kernel: number) => void;
-}
-
 export interface Program {
   /**
-   * Draws one frame. Resolves once it is on the canvases. With `debug`, every
-   * pass of the frame is read back and drawn, instead of the last one only.
+   * Draws one frame, its pictures `size` pixels wide, each on a canvas of
+   * `canvases` (one that is missing is skipped). Resolves once the GPU is done
+   * with it.
    */
-  frame: (time: number, mouse: Mouse, debug?: Debug) => Promise<void>;
+  frame: (
+    time: number,
+    mouse: Mouse,
+    size: number,
+    canvases: (HTMLCanvasElement | null)[],
+  ) => Promise<Frame>;
   stats: () => Stats;
 }
 
-interface Picture extends Result {
-  /** The colors as the GPU wrote them: four floats per cell. */
-  data?: Float32Array;
+/** A grid as the runtime hands it out: it knows the buffer it lives in. */
+interface Handle extends PromiseLike<Result> {
+  width: number;
+  height: number;
+  buffer?: GPUBuffer;
 }
 
-const paint = (canvas: HTMLCanvasElement, { width, height, data }: Picture) => {
-  if (!data || data.length !== width * height * 4) {
-    throw new Error("the picture of a program is a grid of vec4 colors");
+/** A pass that ran, as the runtime traces it: which kernel, what it computed, and whether the GPU refused it. */
+interface Traced {
+  kernel: number;
+  grid: Handle;
+  failure: Promise<Error | undefined>;
+}
+
+// Draws a grid of vec4 colors on a canvas, from the buffer the pass wrote:
+// one fragment per cell, and nothing is read back.
+const PRESENT = /* wgsl */ `
+@group(0) @binding(0) var<storage, read> colors: array<vec4f>;
+@group(0) @binding(1) var<uniform> size: vec2u;
+
+@vertex
+fn vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+  let corner = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+  return vec4f(corner * 2.0 - 1.0, 0.0, 1.0);
+}
+
+@fragment
+fn fragment(@builtin(position) at: vec4f) -> @location(0) vec4f {
+  let cell = vec2u(at.xy);
+  return vec4f(saturate(colors[cell.y * size.x + cell.x].rgb), 1.0);
+}
+`;
+
+type Present = (grid: Handle) => void;
+
+const presenters = new WeakMap<HTMLCanvasElement, Present>();
+
+const presenter = (device: GPUDevice, canvas: HTMLCanvasElement): Present => {
+  const known = presenters.get(canvas);
+  if (known) {
+    return known;
   }
-  canvas.width = width;
-  canvas.height = height;
-  const pixels = new Uint8ClampedArray(data.length);
-  for (let i = 0; i < data.length; i++) {
-    pixels[i] = data[i] * 255;
-  }
-  canvas
-    .getContext("2d")!
-    .putImageData(new ImageData(pixels, width, height), 0, 0);
+  const context = canvas.getContext("webgpu")!;
+  const format = navigator.gpu.getPreferredCanvasFormat();
+  context.configure({ device, format, alphaMode: "opaque" });
+  const module = device.createShaderModule({ code: PRESENT });
+  const pipeline = device.createRenderPipeline({
+    layout: "auto",
+    vertex: { module, entryPoint: "vertex" },
+    fragment: { module, entryPoint: "fragment", targets: [{ format }] },
+  });
+  const size = device.createBuffer({
+    size: 8,
+    usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+  });
+  const present: Present = ({ width, height, buffer }) => {
+    if (!buffer || buffer.size !== width * height * 16) {
+      throw new Error("the picture of a program is a grid of vec4 colors");
+    }
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    device.queue.writeBuffer(size, 0, new Uint32Array([width, height]));
+    const encoder = device.createCommandEncoder();
+    const pass = encoder.beginRenderPass({
+      colorAttachments: [
+        {
+          view: context.getCurrentTexture().createView(),
+          loadOp: "clear",
+          storeOp: "store",
+          clearValue: { r: 0, g: 0, b: 0, a: 1 },
+        },
+      ],
+    });
+    pass.setPipeline(pipeline);
+    pass.setBindGroup(
+      0,
+      device.createBindGroup({
+        layout: pipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer } },
+          { binding: 1, resource: { buffer: size } },
+        ],
+      }),
+    );
+    pass.draw(3);
+    pass.end();
+    device.queue.submit([encoder.finish()]);
+  };
+  presenters.set(canvas, present);
+  return present;
 };
 
 const PALETTE = [
@@ -109,6 +203,9 @@ const paintTiles = (
   { width, height, values }: Result,
 ) => {
   const tiles = values as TileElement[];
+  if (typeof tiles[0]?.component !== "string") {
+    throw new Error("a picture is a grid of vec4 colors, or of elements");
+  }
   const components = [...new Set(tiles.map((tile) => tile.component))].sort();
   const most = Math.max(
     1,
@@ -128,20 +225,17 @@ const paintTiles = (
     .putImageData(new ImageData(pixels, width, height), 0, 0);
 };
 
-const isGrid = (value: unknown): value is PromiseLike<Result> =>
-  typeof (value as PromiseLike<Result> | undefined)?.then === "function";
+const isGrid = (value: unknown): value is Handle =>
+  typeof (value as Handle | undefined)?.then === "function";
 
 /**
  * Loads the CPU half of a compiled program. It is an ES module, imported from
  * a blob; the language it imports is the one this page configures.
  */
-export const loadProgram = async (
-  compiled: Compiled,
-  image: HTMLCanvasElement,
-  tiles: HTMLCanvasElement,
-): Promise<Program> => {
+export const loadProgram = async (compiled: Compiled): Promise<Program> => {
   const runtime = await import(/* @vite-ignore */ compiled.runtime);
-  runtime.configure({ device: await getDevice() });
+  const device = await getDevice();
+  runtime.configure({ device });
   const url = URL.createObjectURL(
     new Blob([compiled.js], { type: "text/javascript" }),
   );
@@ -149,35 +243,65 @@ export const loadProgram = async (
     URL.revokeObjectURL(url),
   );
   if (typeof program.render !== "function") {
-    throw new Error("a playground program exports `render(time, mouse)`");
+    throw new Error("a playground program exports `render(time, mouse, size)`");
   }
   return {
-    frame: async (time, mouse, debug) => {
-      const traced: { kernel: number; grid: PromiseLike<Result> }[] = [];
-      runtime.trace.passes = debug ? traced : undefined;
+    frame: async (time, mouse, size, canvases) => {
+      // Every pass of the frame is traced: what the GPU refused is reported.
+      const traced: Traced[] = [];
+      runtime.trace.passes = traced;
       let out;
       try {
-        out = program.render(time, { ...mouse });
+        out = program.render(time, { ...mouse }, size);
       } finally {
         runtime.trace.passes = undefined;
       }
-      if (debug) {
-        const passes: PassPicture[] = await Promise.all(
-          traced.map(async ({ kernel, grid }) => ({
-            kernel,
-            result: await grid,
-          })),
+      // One pass, or an object of passes: one picture each, under its key.
+      const pictures: [string | undefined, Handle][] = isGrid(out)
+        ? [[undefined, out]]
+        : Object.entries(out ?? {}).filter((entry): entry is [string, Handle] =>
+            isGrid(entry[1]),
+          );
+      if (pictures.length === 0) {
+        throw new Error(
+          "`render` returns a pass, or an object of passes: one picture each",
         );
-        paintPasses(debug.passes, passes, debug.pick);
-        return;
       }
-      const grids: { image: PromiseLike<Result>; tiles?: PromiseLike<Result> } =
-        isGrid(out) ? { image: out } : out;
-      paint(image, await grids.image);
-      tiles.hidden = !grids.tiles;
-      if (grids.tiles) {
-        paintTiles(tiles, await grids.tiles);
+      await Promise.all(
+        pictures.map(async ([, grid], i) => {
+          const canvas = canvases[i];
+          if (!canvas) {
+            return;
+          }
+          // Colors are drawn from the GPU; elements are read back. A pass of
+          // an earlier frame is not traced: its buffer says what it holds.
+          const kernel = traced.find((pass) => pass.grid === grid)?.kernel;
+          const colors =
+            kernel === undefined
+              ? grid.buffer?.size === grid.width * grid.height * 16
+              : compiled.kernels[kernel].output.t === "vec4f";
+          if (colors) {
+            presenter(device, canvas)(grid);
+          } else {
+            paintTiles(canvas, await grid);
+          }
+        }),
+      );
+      const refused = (
+        await Promise.all(traced.map(({ failure }) => failure))
+      ).find(Boolean);
+      if (refused) {
+        throw refused;
       }
+      await device.queue.onSubmittedWorkDone();
+      return {
+        passes: traced.length,
+        pictures: pictures.map(([label, { width, height }]) => ({
+          label,
+          width,
+          height,
+        })),
+      };
     },
     stats: () => ({ ...runtime.stats }),
   };

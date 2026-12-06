@@ -75,25 +75,32 @@ const Tile = ({ tile, drawings }: { tile: Vec2; drawings: Drawing[] }) => {
   return <Drawings drawings={tiled} />;
 };
 
-export const render = (time: number) => {
+// `size` is the side of the picture, in pixels: the scene is drawn for 256.
+export const render = (time: number, _mouse?: unknown, size = 256) => {
+  const k = size / 256;
   const drawings: Drawing[] = [
     {
-      shape: circle({ c: vec2(128, 128), r: 48 + 12 * Math.sin(time) }),
+      shape: circle({ c: vec2(128 * k, 128 * k), r: (48 + 12 * Math.sin(time)) * k }),
       shade: gradient({ start: vec4(0, 1, 1, 1), end: vec4(1, 0, 1, 1) }),
     },
     {
-      shape: box({ c: vec2(64 + 24 * Math.cos(time), 200), half: vec2(40, 16) }),
+      shape: box({ c: vec2((64 + 24 * Math.cos(time)) * k, 200 * k), half: vec2(40 * k, 16 * k) }),
       shade: solid({ color: vec4(1, 0.35, 0.2, 1) }),
     },
     {
-      shape: box({ c: vec2(196, 60), half: vec2(28, 28) }),
+      shape: box({ c: vec2(196 * k, 60 * k), half: vec2(28 * k, 28 * k) }),
       shade: gradient({ start: vec4(1, 0.8, 0.2, 1), end: vec4(0.2, 0.8, 0.4, 1) }),
     },
   ];
-  const tiles = compute([16, 16], (tile) => <Tile tile={tile} drawings={drawings} />);
-  const image = compute([256, 256], (p) => {
+  const tiles = compute([Math.ceil(size / TILE), Math.ceil(size / TILE)], (tile) => (
+    <Tile tile={tile} drawings={drawings} />
+  ));
+  const image = compute([size, size], (p) => {
     "use gpu";
     return tiles.at(p / TILE);
   });
-  return { image, tiles };
+  return {
+    "What the pixels render": image,
+    "The component each tile picked": tiles,
+  };
 };

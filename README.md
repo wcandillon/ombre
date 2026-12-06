@@ -82,7 +82,7 @@ The tests run every one of them and compare its picture to `packages/retine/snap
 
 ## The playground
 
-The page posts the program to the dev server, which compiles it (the compiler needs TypeScript's type checker, so it runs in Node) and answers with both halves. The page loads the CPU half and calls its `render(time, mouse)` every frame, with the pointer over the picture.
+The page posts the program to the dev server, which compiles it (the compiler needs TypeScript's type checker, so it runs in Node) and answers with both halves. The page loads the CPU half and calls its `render(time, mouse, size)` every frame: `size` is the side of the picture in device pixels, and the page draws the last pass straight from its GPU buffer. Each example has a link named after it: `/examples/film-membranes`.
 
 It only works with `yarn workspace example dev`: there is no static build of it.
 

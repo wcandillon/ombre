@@ -48,10 +48,11 @@ const next = (cells: Grid<number>) =>
     return mix(born, stays, alive);
   });
 
-const show = (cells: Grid<number>) =>
-  compute([256, 256], (p) => {
+// `size` is the side of the picture, in pixels.
+const show = (cells: Grid<number>, size: number) =>
+  compute([size, size], (p) => {
     "use gpu";
-    const alive = cells.at((p * N) / 256);
+    const alive = cells.at((p * N) / size);
     return vec4(mix(vec3(0.05, 0.07, 0.12), vec3(0.35, 0.95, 0.65), alive), 1);
   });
 
@@ -59,12 +60,12 @@ const show = (cells: Grid<number>) =>
 let cells: Grid<number> | undefined;
 let frame = 0;
 
-export const render = () => {
+export const render = (_time?: number, _mouse?: unknown, size = 256) => {
   if (!cells) {
     cells = seed();
   } else if (frame % 4 === 0) {
     cells = next(cells);
   }
   frame++;
-  return show(cells);
+  return show(cells, size);
 };

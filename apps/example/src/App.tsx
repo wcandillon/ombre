@@ -1,34 +1,77 @@
 import { javascript } from "@codemirror/lang-javascript";
-import { githubLight } from "@uiw/codemirror-theme-github";
+import { githubLightInit } from "@uiw/codemirror-theme-github";
 import CodeMirror from "@uiw/react-codemirror";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 
-import { examples } from "./lib/examples";
+import { examples, linked, linkTo, type Example } from "./lib/examples";
 import {
   compileSource,
   loadProgram,
   type Compiled,
   type Mouse,
-  type Stats,
+  type Picture,
 } from "./lib/playground";
 
 const extensions = [javascript({ jsx: true, typescript: true })];
+const theme = githubLightInit({
+  settings: {
+    background: "#fafafa",
+    gutterBackground: "#fafafa",
+    gutterForeground: "#ccc",
+    gutterBorder: "#eee",
+    fontFamily: "'SF Mono', 'Fira Code', Monaco, Consolas, monospace",
+  },
+});
+
+/** What the stats line says about the frames being drawn. */
+interface Running {
+  width: number;
+  height: number;
+  passes: number;
+  fps: number;
+}
+
+/** Whether two frames show the same pictures, under the same labels. */
+const same = (a: Picture[], b: Picture[]) =>
+  a.length === b.length &&
+  a.every((picture, i) => picture.label === b[i].label);
 
 export const App = () => {
-  const [example, setExample] = useState(examples[0]);
+  const [example, setExample] = useState<Example>(() => linked(location));
   const [source, setSource] = useState(example.source);
   const [compiled, setCompiled] = useState<Compiled>();
   const [error, setError] = useState<string>();
-  const [stats, setStats] = useState<Stats>();
+  const [running, setRunning] = useState<Running>();
   const [tab, setTab] = useState(0);
-  const image = useRef<HTMLCanvasElement>(null);
-  const tiles = useRef<HTMLCanvasElement>(null);
+  // The pictures of the last frame, and the canvases they are drawn on. A new
+  // program gets new canvases: one that had a 2D context cannot get WebGPU's.
+  const [pictures, setPictures] = useState<Picture[]>([]);
+  const [generation, setGeneration] = useState(0);
+  const canvases = useRef<(HTMLCanvasElement | null)[]>([]);
   const mouse = useRef<Mouse>({ x: 0, y: 0, down: false });
-  // The last pass in big, or every pass of the frame in a grid.
-  const [view, setView] = useState<"last" | "all">("last");
-  const viewRef = useRef(view);
-  viewRef.current = view;
-  const passes = useRef<HTMLDivElement>(null);
+  // The side of the picture in device pixels: the canvas as it is shown,
+  // times the pixel ratio of the screen.
+  const size = useRef(512);
+
+  const open = (next: Example) => {
+    setExample(next);
+    setSource(next.source);
+  };
+
+  // Each example is a link, `/examples/<name>`: going back and forth follows
+  // it. The address always shows the link to the example that is open.
+  useEffect(() => {
+    if (location.pathname !== linkTo(example)) {
+      history.replaceState(null, "", linkTo(example));
+    }
+    // Only for the address the page was opened with.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    const follow = () => open(linked(location));
+    addEventListener("popstate", follow);
+    return () => removeEventListener("popstate", follow);
+  }, []);
 
   // The pointer over the picture, in the pixels of the grid it shows: the
   // canvas is drawn at another size than the grid it holds.
@@ -42,37 +85,58 @@ export const App = () => {
   // Compile the program a moment after the last keystroke, then run it every
   // frame until the next one replaces it.
   useEffect(() => {
-    let running = true;
+    let live = true;
     const timer = setTimeout(async () => {
       try {
         const next = await compileSource(source);
-        if (!running) {
+        if (!live) {
           return;
         }
-        const program = await loadProgram(next, image.current!, tiles.current!);
+        const program = await loadProgram(next);
+        canvases.current = [];
+        setGeneration((current) => current + 1);
         setCompiled(next);
         setTab((current) => Math.min(current, next.kernels.length));
         setError(undefined);
         const start = performance.now();
-        while (running) {
-          await program.frame(
+        let last = start;
+        let fps = 0;
+        while (live) {
+          const shown = canvases.current[0]?.getBoundingClientRect().width ?? 0;
+          if (shown > 0) {
+            size.current = Math.max(16, Math.round(shown * devicePixelRatio));
+          }
+          const frame = await program.frame(
             (performance.now() - start) / 1000,
             mouse.current,
-            viewRef.current === "all"
-              ? { passes: passes.current!, pick: setTab }
-              : undefined,
+            size.current,
+            canvases.current,
           );
-          setStats(program.stats());
+          const now = performance.now();
+          fps =
+            fps === 0
+              ? 1000 / (now - last)
+              : fps * 0.9 + (1000 / (now - last)) * 0.1;
+          last = now;
+          setPictures((current) =>
+            same(current, frame.pictures) ? current : frame.pictures,
+          );
+          setRunning({
+            width: frame.pictures[0].width,
+            height: frame.pictures[0].height,
+            passes: frame.passes,
+            fps,
+          });
           await new Promise(requestAnimationFrame);
         }
       } catch (failure) {
-        if (running) {
+        if (live) {
           setError(String((failure as Error).message ?? failure));
         }
       }
     }, 300);
     return () => {
-      running = false;
+      live = false;
       clearTimeout(timer);
     };
   }, [source]);
@@ -80,7 +144,10 @@ export const App = () => {
   const tabs = compiled
     ? [
         ...compiled.kernels.map((kernel, i) => ({
-          title: `Pass ${i + 1} (${kernel.width}×${kernel.height})`,
+          title:
+            kernel.width === undefined
+              ? `Pass ${i + 1}`
+              : `Pass ${i + 1} · ${kernel.width}×${kernel.height}`,
           code: kernel.wgsl,
         })),
         {
@@ -95,98 +162,118 @@ export const App = () => {
 
   return (
     <div className="app">
-      <header>
-        <h1>Rétine playground</h1>
-        <select
-          value={example.id}
-          onChange={(event) => {
-            const next = examples.find(({ id }) => id === event.target.value)!;
-            setExample(next);
-            setSource(next.source);
-          }}
-        >
-          {examples.map(({ id, title }) => (
-            <option key={id} value={id}>
-              {title}
-            </option>
-          ))}
-        </select>
-        <div className="views" role="group" aria-label="View">
-          {(
-            [
-              ["last", "Last pass"],
-              ["all", "All passes"],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              className={view === id ? "active" : ""}
-              onClick={() => setView(id)}
-            >
-              {label}
-            </button>
-          ))}
+      <aside>
+        <div className="brand">
+          <strong>Rétine</strong>
+          <a href="https://github.com/wcandillon/retine">GitHub</a>
         </div>
-        {stats && (
-          <span className="stats">
-            {stats.modules} shader modules compiled, {stats.dispatches} passes
-            run
-          </span>
-        )}
-      </header>
-      <main>
-        <section className="editor">
+        <h2>Examples</h2>
+        <nav className="examples">
+          {examples.map((each) => (
+            <a
+              key={each.id}
+              href={linkTo(each)}
+              className={each.id === example.id ? "active" : ""}
+              title={each.title}
+              onClick={(event) => {
+                if (event.metaKey || event.ctrlKey || event.shiftKey) {
+                  return;
+                }
+                event.preventDefault();
+                history.pushState(null, "", linkTo(each));
+                open(each);
+              }}
+            >
+              {each.name}
+            </a>
+          ))}
+        </nav>
+      </aside>
+
+      <section className="panel program">
+        <header>Program</header>
+        <div className="panel-content">
           <CodeMirror
             value={source}
             height="100%"
-            theme={githubLight}
+            theme={theme}
             extensions={extensions}
             onChange={setSource}
           />
-        </section>
-        <section className="output">
-          <div className="passes" ref={passes} hidden={view !== "all"} />
-          <div className="canvases" hidden={view !== "last"}>
-            <figure>
-              <canvas
-                ref={image}
-                width={256}
-                height={256}
-                onPointerDown={(event) => {
-                  event.currentTarget.setPointerCapture(event.pointerId);
-                  point(event);
-                  mouse.current.down = true;
-                }}
-                onPointerMove={point}
-                onPointerUp={() => {
-                  mouse.current.down = false;
-                }}
-                onPointerCancel={() => {
-                  mouse.current.down = false;
-                }}
-              />
-              <figcaption>What the last pass computed</figcaption>
-            </figure>
-            <figure>
-              <canvas ref={tiles} width={16} height={16} hidden />
-              <figcaption>What each tile handed its pixels</figcaption>
-            </figure>
+        </div>
+      </section>
+
+      <section className="output">
+        <div className="stage">
+          <div className="canvases">
+            {(pictures.length > 0 ? pictures : [{ label: undefined }]).map(
+              ({ label }, i) => (
+                <figure key={`${generation}:${i}:${label}`}>
+                  <canvas
+                    ref={(canvas) => {
+                      canvases.current[i] = canvas;
+                    }}
+                    width={256}
+                    height={256}
+                    onPointerDown={(event) => {
+                      event.currentTarget.setPointerCapture(event.pointerId);
+                      point(event);
+                      mouse.current.down = true;
+                    }}
+                    onPointerMove={point}
+                    onPointerUp={() => {
+                      mouse.current.down = false;
+                    }}
+                    onPointerCancel={() => {
+                      mouse.current.down = false;
+                    }}
+                  />
+                  <figcaption>{label ?? example.title}</figcaption>
+                </figure>
+              ),
+            )}
           </div>
-          {error && <pre className="error">{error}</pre>}
-          <nav>
-            {tabs.map(({ title }, i) => (
-              <button
-                key={title}
-                className={i === tab ? "active" : ""}
-                onClick={() => setTab(i)}
-              >
-                {title}
-              </button>
-            ))}
-          </nav>
-          <pre className="code">{tabs[tab]?.code}</pre>
-        </section>
-      </main>
+        </div>
+
+        <div className="bar">
+          <div className="stats">
+            {running && compiled && (
+              <>
+                <span>
+                  {running.width}×{running.height}
+                </span>
+                <span>
+                  {running.passes} {running.passes === 1 ? "pass" : "passes"}{" "}
+                  per frame
+                </span>
+                <span>
+                  {compiled.kernels.length}{" "}
+                  {compiled.kernels.length === 1 ? "shader" : "shaders"}
+                </span>
+                <span>{Math.round(running.fps)} fps</span>
+              </>
+            )}
+          </div>
+        </div>
+        {error && <pre className="error">{error}</pre>}
+
+        <div className="panel generated">
+          <header>
+            <nav className="tabs">
+              {tabs.map(({ title }, i) => (
+                <button
+                  key={title}
+                  className={i === tab ? "active" : ""}
+                  onClick={() => setTab(i)}
+                >
+                  {title}
+                </button>
+              ))}
+            </nav>
+          </header>
+          <pre className="panel-content code">{tabs[tab]?.code}</pre>
+        </div>
+      </section>
     </div>
   );
 };

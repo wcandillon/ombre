@@ -30,12 +30,14 @@ export const stats = { modules: 0, dispatches: 0 };
 export interface Traced {
   kernel: number;
   grid: Grid;
+  /** Resolves with the error when the GPU refused the pass, with nothing otherwise. */
+  failure: Promise<Error | undefined>;
 }
 
 /**
- * When `passes` is an array, every pass that runs is added to it: a debugger
- * sets it before a frame and reads the passes back after. Holding a grid keeps
- * its buffer from going to a later pass.
+ * When `passes` is an array, every pass that runs is added to it. The
+ * playground sets it before a frame, to report what the GPU refused in any of
+ * its passes. Holding a grid keeps its buffer from going to a later pass.
  */
 export const trace: { passes?: Traced[] } = {};
 
@@ -211,7 +213,13 @@ const run = (
   pipelines: (GPUComputePipeline | undefined)[],
   index: number,
   captures: Record<string, any>,
+  [width, height]: readonly [number, number],
 ): Handle => {
+  if (![width, height].every((n) => Number.isInteger(n) && n > 0)) {
+    throw new Error(
+      `pass ${index} has the size ${width}×${height}: a size is two whole numbers above 0`,
+    );
+  }
   const device = gpu();
   device.pushErrorScope("validation");
   let pipeline = pipelines[index];
@@ -228,7 +236,11 @@ const run = (
   // it uploads and the ones the grids it captured point into, then the grids.
   const arrays: Record<string, GPUBuffer> = {};
   const grids: Record<string, GPUBuffer> = {};
-  const values: Record<string, unknown> = { ...captures };
+  const values: Record<string, unknown> = {
+    ...captures,
+    // Read by the kernel only when its size is not known when compiling.
+    _size: { x: width, y: height },
+  };
   for (const grid of kernel.grids) {
     const captured = captures[grid.capture] as Handle;
     Object.assign(arrays, captured.buffers);
@@ -249,10 +261,7 @@ const run = (
     arrays[array.global] = upload(array.layout, items);
   }
 
-  const out = output(
-    device,
-    stride(kernel.output) * kernel.width * kernel.height,
-  );
+  const out = output(device, stride(kernel.output) * width * height);
   const entries: GPUBindGroupEntry[] = [
     { binding: 0, resource: { buffer: out } },
   ];
@@ -279,14 +288,18 @@ const run = (
     0,
     device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries }),
   );
-  pass.dispatchWorkgroups(
-    Math.ceil(kernel.width / 8),
-    Math.ceil(kernel.height / 8),
-  );
+  pass.dispatchWorkgroups(Math.ceil(width / 8), Math.ceil(height / 8));
   pass.end();
   device.queue.submit([encoder.finish()]);
   stats.dispatches++;
   const failure = device.popErrorScope();
+  const refused = failure.then((error) =>
+    error
+      ? new Error(
+          `pass ${index} was refused: ${error.message}\n${numbered(kernel.wgsl)}`,
+        )
+      : undefined,
+  );
 
   const readBack = async (): Promise<Result> => {
     // The copy is queued before anything is awaited: the buffer is still this
@@ -299,12 +312,10 @@ const run = (
     const commands = device.createCommandEncoder();
     commands.copyBufferToBuffer(out, 0, copy, 0, size);
     device.queue.submit([commands.finish()]);
-    const error = await failure;
+    const error = await refused;
     if (error) {
       copy.destroy();
-      throw new Error(
-        `pass ${index} was refused: ${error.message}\n${numbered(kernel.wgsl)}`,
-      );
+      throw error;
     }
     await copy.mapAsync(GPUMapMode.READ);
     const bytes = copy.getMappedRange().slice(0);
@@ -313,13 +324,12 @@ const run = (
     const step = stride(kernel.output);
     let decoded: unknown[] | undefined;
     return {
-      width: kernel.width,
-      height: kernel.height,
+      width,
+      height,
       // Decoded when asked for: a picture is painted from `data`.
       get values() {
-        decoded ??= Array.from(
-          { length: kernel.width * kernel.height },
-          (_, i) => read(view, i * step, kernel.output),
+        decoded ??= Array.from({ length: width * height }, (_, i) =>
+          read(view, i * step, kernel.output),
         );
         return decoded;
       },
@@ -328,16 +338,16 @@ const run = (
   };
 
   const handle: Handle = {
-    width: kernel.width,
-    height: kernel.height,
-    size: { x: kernel.width, y: kernel.height } as Handle["size"],
+    width,
+    height,
+    size: { x: width, y: height } as Handle["size"],
     buffer: out,
     buffers: arrays,
     at: gpuOnly("at"),
     then: (resolve, reject) => readBack().then(resolve, reject),
   };
   recycle.register(handle, out);
-  trace.passes?.push({ kernel: index, grid: handle });
+  trace.passes?.push({ kernel: index, grid: handle, failure: refused });
   return handle;
 };
 
@@ -355,8 +365,11 @@ export const register = (manifest: Manifest) => {
     /** Stands where a function for the GPU was. */
     gpuOnly: () => gpuOnly<() => never>("this function"),
     /** One pass: uploads what the kernel captured, dispatches, and returns a handle. */
-    compute: (index: number, captures: Record<string, any>) =>
-      run(manifest.kernels[index], pipelines, index, captures),
+    compute: (
+      index: number,
+      captures: Record<string, any>,
+      size: readonly [number, number],
+    ) => run(manifest.kernels[index], pipelines, index, captures, size),
   };
 };
 /* eslint-enable @typescript-eslint/no-explicit-any */

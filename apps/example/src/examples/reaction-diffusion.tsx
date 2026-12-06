@@ -67,10 +67,11 @@ const react = (state: Grid<Vec2>) =>
   });
 
 // The picture: B as a height field, lit from the side.
-const show = (state: Grid<Vec2>) =>
-  compute([256, 256], (p) => {
+// `size` is the side of the picture, in pixels.
+const show = (state: Grid<Vec2>, size: number) =>
+  compute([size, size], (p) => {
     "use gpu";
-    const cell = (p * N) / 256;
+    const cell = (p * N) / size;
     const b = state.at(cell).y;
     const slope = vec2(
       state.at(cell + vec2(1, 0)).y - state.at(cell - vec2(1, 0)).y,
@@ -84,11 +85,11 @@ const show = (state: Grid<Vec2>) =>
 
 let state: Grid<Vec2> | undefined;
 
-export const render = () => {
+export const render = (_time?: number, _mouse?: unknown, size = 256) => {
   state ??= seed();
   // Twelve steps of the simulation per frame: twelve passes, one kernel.
   for (let i = 0; i < 12; i++) {
     state = react(state);
   }
-  return show(state);
+  return show(state, size);
 };

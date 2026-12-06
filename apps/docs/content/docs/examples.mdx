@@ -23,6 +23,27 @@ The tests run them all on the GPU and compare their pictures to the ones on this
 `raymarch.tsx`. A solid is a closure, `(p: Vec3) => number`: a sphere, a box, a floor.
 The scene is an array of them, and a component marches one ray per pixel through it, then a second one towards the light for the shadow.
 
+### Solar
+
+![The rim of a glowing orange sun](/images/examples/solar.png)
+
+`solar.tsx`. Forked from [Solar](https://compute.toys/view/2152) on compute.toys, after a shader by XorDev.
+A glow around a circle, divided by an animated noise, then squashed by `tanh`: a dozen lines in one closure.
+
+### Ghosted O
+
+![A blurred black ring on white, with red and blue fringes](/images/examples/ghosted-o.png)
+
+`ghosted-o.tsx`. Forked from [ghosted O](https://compute.toys/view/2327) on compute.toys.
+A ring whose blur is not sampled but solved: the Gaussian blur of a band of a distance field has a closed form, written with `erf`. Red and blue are drawn slightly apart, then film grain on top.
+
+### Primitives
+
+![Twenty-two solids on a checkered floor](/images/examples/primitives.png)
+
+`primitives.tsx`. Forked from [Raymarching shader](https://compute.toys/view/2161) on compute.toys, after Inigo Quilez's [Raymarching - Primitives](https://www.shadertoy.com/view/Xds3zN).
+Twenty-two solids, each a closure made on the CPU with a bounding sphere, so that a ray skips the ones that cannot be nearest. Soft shadows, ambient occlusion and a filtered checkerboard, in one pass.
+
 ## A pass that hands over to the next
 
 ### Tiles
@@ -111,3 +132,19 @@ The Slang version rewrites a set of buffers in phases, inside one dispatch. Here
 Without atomics, the picture is a pass where each pixel looks for the nearest particle that covers it.
 
 Drag the picture to turn the camera: `render` gets the mouse, and the camera is computed on the CPU from it.
+
+### Buddhabrot
+
+![A Buddhabrot: the orbits of the Mandelbrot set, in red and yellow](/images/examples/buddhabrot.png)
+
+`buddhabrot.tsx`. Forked from [Buddhabrot](https://compute.toys/view/13) on compute.toys.
+The picture counts how often the escaping orbits of the Mandelbrot set pass through each pixel. The original adds every hit to its pixel with an atomic add: here, a pass draws points from the orbits, nineteen passes sort them by pixel (a merge sort where each cell finds its element with a binary search), and each pixel sums its own range of the sorted list.
+About twenty passes per frame, without a single scattered write.
+
+### Black hole
+
+![Particles around a black hole, bent by its gravity](/images/examples/black-hole.png)
+
+`black-hole.tsx`. Forked from [Black hole rasterization test](https://compute.toys/view/2386) on compute.toys.
+Particles orbit a spinning black hole, and each one is drawn where the light it sends bends to reach the camera: once directly, once around the hole.
+The original splats random points with atomic adds. Here, each particle becomes the average of its points, a small ellipse stretched by the lens, and each pixel adds up the ellipses that cover it. Drag the picture to turn the camera.
