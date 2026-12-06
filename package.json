@@ -1,0 +1,25 @@
+{
+  "name": "retine-monorepo",
+  "version": "0.0.1",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "yarn workspaces foreach -A --topological-dev run build",
+    "lint": "yarn workspaces foreach -Ap run lint",
+    "lint:ci": "yarn workspaces foreach -Ap run lint:ci",
+    "test": "yarn workspaces foreach -A run test",
+    "tsc": "yarn workspaces foreach -Ap run tsc",
+    "ci": "yarn build && yarn lint && yarn tsc && yarn test"
+  },
+  "description": "TypeScript closures and components across the CPU/GPU boundary",
+  "packageManager": "yarn@4.12.0",
+  "resolutions": {
+    "@webgpu/types": "^0.1.55"
+  },
+  "devDependencies": {
+    "typescript": "npm:tsover@^5.9.11"
+  }
+}

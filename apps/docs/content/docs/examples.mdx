@@ -1,0 +1,101 @@
+---
+title: Examples
+description: The programs of the playground, from one closure to twenty-five passes per frame.
+---
+
+Every example is one file in `apps/example/src/examples`.
+Open the playground (`yarn workspace example dev`) to edit them, and to read the WGSL each one compiles to.
+
+The tests run them all on the GPU and compare their pictures to the ones on this page.
+
+## One pass
+
+### A closure
+
+![A circle with a gradient](/images/examples/hello.png)
+
+`hello.tsx`. A circle and a gradient, each a closure made on the CPU, called once per pixel.
+
+### Ray marching
+
+![Two spheres and a box on a floor](/images/examples/raymarch.png)
+
+`raymarch.tsx`. A solid is a closure, `(p: Vec3) => number`: a sphere, a box, a floor.
+The scene is an array of them, and a component marches one ray per pixel through it, then a second one towards the light for the shadow.
+
+## A pass that hands over to the next
+
+### Tiles
+
+![Circles on a white background](/images/examples/tiles.png)
+
+`tiles.tsx`. A first pass runs once per tile and keeps the circles that can touch it. It returns an element, `<Drawings drawings={tiled} />`, that the second pass renders per pixel.
+
+### A tile picks its component
+
+![A circle and two boxes](/images/examples/pick.png)
+
+`pick.tsx`. The same, with two kinds of shape and of shade. A tile nothing touches returns `<Background />`: its pixels never enter a loop.
+
+### Ray marching in two passes
+
+![The same scene as above](/images/examples/cone-march.png)
+
+`cone-march.tsx`. The first pass marches one cone per tile of 8 by 8 pixels, wide enough to contain all their rays.
+It stops where one of them could hit something and returns `<March start={t} />`: the pixels start from there.
+A tile whose cone reaches the horizon returns `<Sky />`. Half of the picture never marches.
+
+## State that stays on the GPU
+
+A pass can read what an earlier pass computed, including the one of the frame before.
+A program keeps the grid in a variable, and never reads it back.
+
+### Game of Life
+
+![Cells of the Game of Life](/images/examples/life.png)
+
+`life.tsx`. Each generation is a pass over the one before:
+
+```tsx
+const next = (cells: Grid<number>) =>
+  compute([N, N], (cell) => {
+    "use gpu";
+    let neighbors = 0;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        neighbors += cells.at(mod(cell + vec2(dx, dy), N));
+      }
+    }
+    // ...
+  });
+
+cells = next(cells);
+```
+
+### Reaction-diffusion
+
+![Coral-like shapes](/images/examples/reaction-diffusion.png)
+
+`reaction-diffusion.tsx`. Two chemicals that diffuse and react (Gray-Scott). Twelve steps per frame: twelve passes of one kernel, then one more for the picture.
+
+### Jump flooding
+
+![A Voronoi diagram](/images/examples/jump-flood.png)
+
+`jump-flood.tsx`. For every cell, the nearest of 24 moving points.
+Eight passes of the same kernel, each asking cells half as far as the one before:
+
+```tsx
+for (let reach = N / 2; reach >= 1; reach /= 2) {
+  grid = jump(grid, reach);
+}
+```
+
+`reach` is captured by the kernel. It is data: there is one shader for the eight passes.
+
+### Fluid
+
+![Three jets of ink in a fluid](/images/examples/fluid.png)
+
+`fluid.tsx`. Stable Fluids: the velocity carries itself along, a pressure is solved for in twenty passes, the velocity is corrected, then it carries the ink.
+Twenty-five passes per frame, written as five small functions.

@@ -1,0 +1,100 @@
+---
+title: Closures
+description: A function that captures values on the CPU and runs on the GPU.
+---
+
+A closure is written as a function that returns a function.
+The outer one runs on the CPU. The inner one is marked `"use gpu"` and runs on the GPU.
+
+```tsx
+type Shape = (p: Vec2) => number;
+
+const circle = ({ c, r }: { c: Vec2; r: number }): Shape => (p) => {
+  "use gpu";
+  return length(p - c) - r;
+};
+```
+
+Two parameter lists, two computers: `{ c, r }` is bound on the CPU, `p` on the GPU.
+
+## What crosses
+
+Code cannot be sent to a GPU: a pipeline is compiled before anything runs.
+So a closure crosses as two things: which function it is, and what it captured.
+
+On the CPU, calling `circle` runs none of your code. The compiler replaced the inner function:
+
+```js
+const circle = ({ c, r }) => __gpu.closure(1, { c, r });
+```
+
+On the GPU, the same closure is a record, and its body takes what it captured as a parameter:
+
+```wgsl
+struct Shape_1 {
+  c: vec2f,
+  r: f32,
+}
+
+fn Shape_1_call(_env: Shape_1, _p0: vec2f, _ctx: Ctx) -> f32 {
+  return (length((_p0 - _env.c)) - _env.r);
+}
+```
+
+The layout of that record comes from the types in your program: `{ c: Vec2; r: number }` is written once.
+
+## Calling one
+
+A value of type `Shape` can be any shape. Calling it is a `switch` on which one it is:
+
+```tsx
+const box = ({ c, half }: { c: Vec2; half: Vec2 }): Shape => (p) => {
+  "use gpu";
+  const q = abs(p - c) - half;
+  return max(q.x, q.y);
+};
+```
+
+```wgsl
+fn call_Shape(c: Shape, a0: vec2f, _ctx: Ctx) -> f32 {
+  switch c.kind {
+    case 1u: { return Shape_1_call(c.k1, a0, _ctx); }
+    case 2u: { return Shape_2_call(c.k2, a0, _ctx); }
+    default: { return f32(); }
+  }
+}
+```
+
+In your program you just write `shape(p)`.
+
+Every function of the module with the type `Shape` is a case of that `switch`.
+New props are data. A new kind of shape is a new case, so a new shader.
+
+## In a scene
+
+Closures are values. Put them in objects and arrays:
+
+```tsx
+interface Drawing {
+  shape: Shape;
+  shade: Shade;
+}
+
+const drawings: Drawing[] = [
+  {
+    shape: circle({ c: vec2(128, 128), r: 64 }),
+    shade: gradient({ start: CYAN, end: MAGENTA }),
+  },
+];
+```
+
+When a pass captures `drawings`, the array is uploaded as it is at that moment.
+Changing it afterwards changes nothing on the GPU.
+
+## What a closure can capture
+
+- Numbers and vectors.
+- Other closures.
+- Not an array, for now.
+
+Constants of the module are not captured: they are known when compiling, and pasted into the shader.

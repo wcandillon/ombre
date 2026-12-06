@@ -1,0 +1,69 @@
+---
+title: Running it
+description: The repository, its commands, and how a program gets its device.
+---
+
+The repository is a yarn workspace.
+
+```sh
+yarn                          # install
+yarn test                     # the tests, on the GPU
+yarn workspace example dev    # the playground
+yarn workspace docs dev       # this site
+yarn tsc                      # type-check everything
+yarn lint
+```
+
+| Folder | What it is |
+| --- | --- |
+| `packages/retine` | The language, its compiler and its runtime |
+| `apps/example` | The playground: an editor, a canvas, and the generated WGSL |
+| `apps/docs` | This site |
+
+## The playground
+
+`yarn workspace example dev` opens an editor next to a canvas.
+Each time you stop typing, the program is compiled and run again, every frame.
+The tabs under the picture show what the compiler made of it: the WGSL of each pass, and the JavaScript left on the CPU.
+
+The compiler needs TypeScript's type checker, so it runs in the dev server and not in the page.
+The playground only works with `dev`.
+
+A playground program exports `render(time)`.
+It returns a pass, or `{ image, tiles }` to also see what each tile kept.
+
+## The tests
+
+The tests compile programs and run them on a real GPU, through Dawn.
+Pictures are compared to PNG baselines in `packages/retine/snapshots`.
+
+```sh
+yarn workspace retine test
+UPDATE_SNAPSHOT=1 yarn workspace retine test   # rewrite the baselines
+```
+
+When a picture differs, the test leaves a `.test.png` and a `.diff.png` next to the baseline.
+Both halves of every compiled program are written to `packages/retine/.retine/`, to be read when a test fails.
+
+## The device
+
+The runtime does not create a device. Give it one before the first pass runs:
+
+```ts
+import { configure } from "retine";
+
+const adapter = await navigator.gpu.requestAdapter();
+configure({ device: await adapter!.requestDevice() });
+```
+
+## Compiling a program
+
+```ts
+import { compile } from "retine/compiler";
+
+const { js, manifest } = compile("/path/to/scene.tsx");
+```
+
+`js` is the CPU half, an ES module.
+`manifest.kernels` holds the GPU half: the WGSL of each pass, with the layouts the runtime needs.
+The JavaScript already contains the manifest, so loading it is all there is to do.

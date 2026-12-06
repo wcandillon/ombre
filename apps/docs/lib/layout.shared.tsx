@@ -1,0 +1,25 @@
+import type { BaseLayoutProps } from "fumadocs-ui/layouts/shared";
+
+import { appName, playgroundUrl } from "./shared";
+
+export function baseOptions(): BaseLayoutProps {
+  return {
+    nav: {
+      title: <span className="font-semibold">{appName}</span>,
+      url: "/",
+    },
+    links: [
+      {
+        text: "Docs",
+        url: "/docs/intro",
+        active: "nested-url",
+      },
+      {
+        text: "Playground",
+        url: playgroundUrl,
+        // The playground is a separate app (apps/example), not a Next route.
+        external: true,
+      },
+    ],
+  };
+}

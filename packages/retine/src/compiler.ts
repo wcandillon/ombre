@@ -1,0 +1,1622 @@
+// The compiler. It reads one TypeScript module and splits it in two:
+//
+// - what runs on the GPU (functions marked "use gpu", and the kernels given to
+//   `compute`) becomes WGSL, one module per pass;
+// - what runs on the CPU stays JavaScript, where each closure is replaced by a
+//   record of what it captured, and each `compute` by a call into the runtime.
+//
+// It is directed by types: a layout is derived from the TypeScript type of what
+// crosses, so nothing is declared twice.
+
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import ts from "typescript";
+
+import {
+  primitive,
+  structLayout,
+  unionLayout,
+  viewLayout,
+  type Kernel,
+  type Layout,
+  type Manifest,
+} from "./layout";
+
+/** The module a program imports the language from. */
+export const MODULE = "retine";
+/** How many items a filtered list can hold. More are dropped. */
+export const CAPACITY = 16;
+
+type FnNode = ts.ArrowFunction | ts.FunctionExpression | ts.FunctionDeclaration;
+
+// --- The types of values on the GPU ------------------------------------------
+
+type GType =
+  | { k: "f32" | "u32" | "bool" | "vec2f" | "vec3f" | "vec4f" | "void" }
+  | StructType
+  | ClosureType
+  | ElementType
+  | ListType
+  | GridType;
+
+interface Field {
+  name: string;
+  type: GType;
+}
+
+interface StructType {
+  k: "struct";
+  name: string;
+  fields: Field[];
+}
+
+/** A function as a value: which of the functions of its type, and what that one captured. */
+interface ClosureType {
+  k: "closure";
+  name: string;
+  params: GType[];
+  returns: GType;
+  kinds: ClosureKind[];
+}
+
+interface ClosureKind {
+  id: number;
+  /** The id the CPU knows this function by. */
+  literal: number;
+  node: FnNode;
+  captures: (Field & { symbol: ts.Symbol })[];
+}
+
+/** A component and its props, not called yet. */
+interface ElementType {
+  k: "element";
+  name: string;
+  kinds: ElementKind[];
+}
+
+interface ElementKind {
+  id: number;
+  key: string;
+  component: string;
+  node: FnNode;
+  props: Field[];
+}
+
+/**
+ * An array. `base` is the buffer its items live in. A whole array takes no
+ * room in a value: which buffer it is, is known when compiling. A view (what
+ * `filter` returns) is a list of indices into that buffer.
+ */
+interface ListType {
+  k: "list";
+  elem: GType;
+  base: string;
+  view: boolean;
+}
+
+/** What an earlier pass computed. `size` is where the pass reading it finds its size. */
+interface GridType {
+  k: "grid";
+  elem: GType;
+  global: string;
+  size: string;
+}
+
+const F32: GType = { k: "f32" };
+const BOOL: GType = { k: "bool" };
+const VEC2: GType = { k: "vec2f" };
+const VEC3: GType = { k: "vec3f" };
+const VEC4: GType = { k: "vec4f" };
+const VOID: GType = { k: "void" };
+const CTX: StructType = {
+  k: "struct",
+  name: "Ctx",
+  fields: [
+    { name: "p", type: VEC2 },
+    { name: "screen", type: VEC2 },
+  ],
+};
+
+/** Two values of the same key are compiled the same way. */
+const typeKey = (t: GType): string => {
+  switch (t.k) {
+    case "struct":
+    case "closure":
+    case "element":
+      return t.name;
+    case "list":
+      return `list(${t.base},${t.view ? "view" : "all"},${typeKey(t.elem)})`;
+    case "grid":
+      return `grid(${t.global})`;
+    default:
+      return t.k;
+  }
+};
+
+/** Whether a value of this type takes room in a buffer or a parameter. */
+const stored = (t: GType) =>
+  !(t.k === "list" && !t.view) && t.k !== "void" && t.k !== "grid";
+
+const recordLayout = (fields: Field[]): Layout => {
+  const kept = fields.filter((field) => stored(field.type));
+  return structLayout(
+    kept.length > 0
+      ? kept.map((field) => ({
+          name: field.name,
+          layout: layoutOf(field.type),
+        }))
+      : [{ name: "_pad", layout: primitive("u32") }],
+  );
+};
+
+const layoutOf = (t: GType): Layout => {
+  switch (t.k) {
+    case "f32":
+    case "u32":
+    case "vec2f":
+    case "vec3f":
+    case "vec4f":
+      return primitive(t.k);
+    case "struct":
+      return recordLayout(t.fields);
+    case "closure":
+      return unionLayout(
+        t.kinds.map((kind) => ({
+          id: kind.id,
+          closure: kind.literal,
+          layout: recordLayout(kind.captures),
+        })),
+      );
+    case "element":
+      return unionLayout(
+        t.kinds.map((kind) => ({
+          id: kind.id,
+          component: kind.component,
+          layout: recordLayout(kind.props),
+        })),
+      );
+    case "list":
+      if (t.view) {
+        return viewLayout(CAPACITY);
+      }
+  }
+  throw new Error(`a value of type ${typeKey(t)} cannot be put in a buffer`);
+};
+
+// --- One WGSL module ----------------------------------------------------------
+
+interface Value {
+  /** The WGSL expression. Empty when the value takes no room (a whole array). */
+  code: string;
+  type: GType;
+}
+
+class Scope {
+  private vars = new Map<ts.Symbol, Value>();
+  private parent?: Scope;
+  constructor(parent?: Scope) {
+    this.parent = parent;
+  }
+  get(symbol: ts.Symbol): Value | undefined {
+    return this.vars.get(symbol) ?? this.parent?.get(symbol);
+  }
+  set(symbol: ts.Symbol, value: Value) {
+    this.vars.set(symbol, value);
+  }
+}
+
+class Module {
+  /** Structs and functions, by name. WGSL does not care about their order. */
+  decls = new Map<string, string>();
+  functions = new Map<string, { name: string; returns: GType }>();
+  /** The storage buffers the code reads, with the type of their items. */
+  buffers = new Map<string, GType>();
+  elements = new Set<ElementType>();
+  private counter = 0;
+
+  fresh(prefix: string) {
+    return `${prefix}${++this.counter}`;
+  }
+
+  unique(base: string) {
+    let name = base;
+    for (let n = 2; this.decls.has(name); n++) {
+      name = `${base}_${n}`;
+    }
+    this.decls.set(name, "");
+    return name;
+  }
+}
+
+/** What the statements of one function are compiled with. */
+interface Cx {
+  m: Module;
+  scope: Scope;
+  out: string[];
+  indent: string;
+  fn: { returns?: GType; element?: ElementType };
+}
+
+export interface Compiled {
+  /** The CPU half: an ES module. */
+  js: string;
+  manifest: Manifest;
+}
+
+export interface CompileOptions {
+  /**
+   * What the CPU half imports the language from. The module itself by default;
+   * a URL where nothing resolves bare names (a module loaded from a blob).
+   */
+  runtime?: string;
+}
+
+/** Where this package is: a program's types are read from here, whatever it resolves to elsewhere. */
+const here = path.dirname(fileURLToPath(import.meta.url));
+const entry = (name: string) =>
+  [".ts", ".d.ts", ".d.mts"]
+    .map((ext) => path.join(here, name + ext))
+    .find((file) => ts.sys.fileExists(file)) ?? path.join(here, `${name}.ts`);
+
+export const compile = (
+  file: string,
+  options: CompileOptions = {},
+): Compiled => {
+  const runtime = options.runtime ?? MODULE;
+  const program = ts.createProgram([file], {
+    target: ts.ScriptTarget.ES2022,
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    lib: ["lib.es2022.d.ts"],
+    types: [],
+    strict: true,
+    skipLibCheck: true,
+    jsx: ts.JsxEmit.ReactJSX,
+    jsxImportSource: MODULE,
+    paths: {
+      [MODULE]: [entry("index")],
+      [`${MODULE}/jsx-runtime`]: [entry("jsx-runtime")],
+    },
+  });
+  const checker = program.getTypeChecker();
+  const source = program.getSourceFile(file);
+  if (!source) {
+    throw new Error(`cannot read ${file}`);
+  }
+  /** Whether a declaration is the language's own. */
+  const ours = (decl: ts.Declaration | undefined) =>
+    !!decl &&
+    path.dirname(path.resolve(decl.getSourceFile().fileName)) === here;
+
+  const where = (node: ts.Node) => {
+    const { line, character } = source.getLineAndCharacterOfPosition(
+      node.getStart(source),
+    );
+    return `${file}:${line + 1}:${character + 1}`;
+  };
+  const fail = (node: ts.Node, message: string): never => {
+    throw new Error(
+      `${where(node)} ${message}\n  ${node.getText(source).split("\n")[0]}`,
+    );
+  };
+
+  const errors = ts
+    .getPreEmitDiagnostics(program, source)
+    .filter((d) => d.category === ts.DiagnosticCategory.Error);
+  if (errors.length > 0) {
+    const host = {
+      getCanonicalFileName: (f: string) => f,
+      getCurrentDirectory: ts.sys.getCurrentDirectory,
+      getNewLine: () => "\n",
+    };
+    throw new Error(ts.formatDiagnostics(errors, host));
+  }
+
+  // --- Reading the program ----------------------------------------------------
+
+  const resolve = (node: ts.Node): ts.Symbol | undefined => {
+    const symbol = checker.getSymbolAtLocation(node);
+    return symbol && symbol.flags & ts.SymbolFlags.Alias
+      ? checker.getAliasedSymbol(symbol)
+      : symbol;
+  };
+
+  /** The name of what `node` refers to in the language's module, if it does. */
+  const builtin = (node: ts.Node): string | undefined => {
+    const symbol = ts.isIdentifier(node) ? resolve(node) : undefined;
+    const decl = symbol?.declarations?.[0];
+    return ours(decl) ? symbol?.name : undefined;
+  };
+
+  const isFn = (node: ts.Node): node is FnNode =>
+    ts.isArrowFunction(node) ||
+    ts.isFunctionExpression(node) ||
+    ts.isFunctionDeclaration(node);
+
+  const isGpu = (node: ts.Node): node is FnNode => {
+    if (!isFn(node) || !node.body || !ts.isBlock(node.body)) {
+      return false;
+    }
+    const first = node.body.statements[0];
+    return (
+      !!first &&
+      ts.isExpressionStatement(first) &&
+      ts.isStringLiteral(first.expression) &&
+      first.expression.text === "use gpu"
+    );
+  };
+
+  const enclosingFn = (node: ts.Node): FnNode | undefined => {
+    for (let parent = node.parent; parent; parent = parent.parent) {
+      if (isFn(parent)) {
+        return parent;
+      }
+    }
+    return undefined;
+  };
+
+  /** A number known when compiling: a literal, or a module constant that is one. */
+  const constant = (node: ts.Expression): number => {
+    if (ts.isNumericLiteral(node)) {
+      return Number(node.text);
+    }
+    const decl = ts.isIdentifier(node)
+      ? resolve(node)?.valueDeclaration
+      : undefined;
+    if (
+      decl &&
+      ts.isVariableDeclaration(decl) &&
+      decl.initializer &&
+      !enclosingFn(decl)
+    ) {
+      return constant(decl.initializer);
+    }
+    return fail(node, "expected a number known when compiling");
+  };
+
+  // Types, from TypeScript's.
+
+  const structs = new Map<string, StructType>();
+  const closures = new Map<string, ClosureType>();
+  const identifier = (text: string, fallback: string) =>
+    /^[A-Za-z][A-Za-z0-9]*$/.test(text) ? text : fallback;
+
+  const fromTs = (type: ts.Type, at: ts.Node): GType => {
+    if (type.flags & ts.TypeFlags.NumberLike) {
+      return F32;
+    }
+    if (type.flags & ts.TypeFlags.BooleanLike) {
+      return BOOL;
+    }
+    const symbol = type.aliasSymbol ?? type.symbol;
+    const decl = symbol?.declarations?.[0];
+    if (symbol && ours(decl)) {
+      const vector = { Vec2: VEC2, Vec3: VEC3, Vec4: VEC4 }[symbol.name];
+      if (vector) {
+        return vector;
+      }
+    }
+    if (checker.isArrayType(type)) {
+      const [elem] = checker.getTypeArguments(type as ts.TypeReference);
+      return { k: "list", elem: fromTs(elem, at), base: "", view: false };
+    }
+    const text = checker.typeToString(type);
+    const [signature] = type.getCallSignatures();
+    if (signature) {
+      let closure = closures.get(text);
+      if (!closure) {
+        closure = {
+          k: "closure",
+          name: identifier(text, `Fn${closures.size + 1}`),
+          params: [],
+          returns: VOID,
+          kinds: [],
+        };
+        closures.set(text, closure);
+        closure.params = signature
+          .getParameters()
+          .map((param) =>
+            fromTs(checker.getTypeOfSymbolAtLocation(param, at), at),
+          );
+        closure.returns = fromTs(signature.getReturnType(), at);
+      }
+      return closure;
+    }
+    if (type.flags & ts.TypeFlags.Object) {
+      let struct = structs.get(text);
+      if (!struct) {
+        struct = {
+          k: "struct",
+          name: identifier(text, `Record${structs.size + 1}`),
+          fields: [],
+        };
+        structs.set(text, struct);
+        struct.fields = type.getProperties().map((prop) => ({
+          name: prop.name,
+          type: fromTs(checker.getTypeOfSymbolAtLocation(prop, at), at),
+        }));
+      }
+      return struct;
+    }
+    return fail(at, `the type ${text} has no place on the GPU`);
+  };
+
+  /** Whether an identifier reads a variable (and is not a name being declared, or a property). */
+  const reads = (id: ts.Identifier) => {
+    const parent = id.parent;
+    return !(
+      (ts.isPropertyAccessExpression(parent) && parent.name === id) ||
+      (ts.isPropertyAssignment(parent) && parent.name === id) ||
+      (ts.isJsxAttribute(parent) && parent.name === id) ||
+      (ts.isVariableDeclaration(parent) && parent.name === id) ||
+      (ts.isParameter(parent) && parent.name === id) ||
+      ts.isBindingElement(parent)
+    );
+  };
+
+  /** What `fn` reads from the functions around it: the variables it closes over. */
+  const capturesOf = (fn: FnNode) => {
+    const found = new Map<ts.Symbol, ts.Identifier>();
+    const visit = (node: ts.Node) => {
+      if (ts.isTypeNode(node)) {
+        return;
+      }
+      if (ts.isIdentifier(node) && reads(node)) {
+        const symbol = resolve(node);
+        const decl = symbol?.valueDeclaration;
+        const inside =
+          decl &&
+          decl.getSourceFile() === source &&
+          decl.pos >= fn.pos &&
+          decl.end <= fn.end;
+        if (
+          symbol &&
+          decl &&
+          !inside &&
+          decl.getSourceFile() === source &&
+          enclosingFn(decl)
+        ) {
+          found.set(symbol, node);
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(fn.body!);
+    return [...found].map(([symbol, at]) => ({
+      symbol,
+      at,
+      name: symbol.name,
+    }));
+  };
+
+  // What the module declares: closures, functions for the GPU, and passes.
+
+  interface Site {
+    id: number;
+    call: ts.CallExpression;
+    kernel: FnNode;
+    width: number;
+    height: number;
+    captures: ReturnType<typeof capturesOf>;
+    /** What one cell holds, once compiled. */
+    output?: GType;
+  }
+
+  const gpuFunctions = new Map<ts.Symbol, { name: string; node: FnNode }>();
+  const literals = new Map<FnNode, { id: number; captures: string[] }>();
+  const sites = new Map<ts.CallExpression, Site>();
+  const gridOf = new Map<ts.Symbol, Site>();
+
+  const collect = (node: ts.Node) => {
+    if (ts.isCallExpression(node) && builtin(node.expression) === "compute") {
+      const [size, kernel] = node.arguments;
+      if (
+        !size ||
+        !ts.isArrayLiteralExpression(size) ||
+        size.elements.length !== 2
+      ) {
+        return fail(node, "compute takes its size as [width, height]");
+      }
+      if (!kernel || !isFn(kernel)) {
+        return fail(
+          node,
+          "compute takes its kernel as a function written in place",
+        );
+      }
+      const site: Site = {
+        id: sites.size,
+        call: node,
+        kernel,
+        width: constant(size.elements[0]),
+        height: constant(size.elements[1]),
+        captures: capturesOf(kernel),
+      };
+      sites.set(node, site);
+      if (
+        ts.isVariableDeclaration(node.parent) &&
+        ts.isIdentifier(node.parent.name)
+      ) {
+        gridOf.set(checker.getSymbolAtLocation(node.parent.name)!, site);
+      }
+      return;
+    }
+    if (isGpu(node)) {
+      if (!enclosingFn(node)) {
+        // At the top of the module: a function, or a component.
+        const declared = ts.isVariableDeclaration(node.parent)
+          ? node.parent.name
+          : undefined;
+        const name = ts.isFunctionDeclaration(node) ? node.name : declared;
+        if (!name || !ts.isIdentifier(name)) {
+          return fail(node, "a function for the GPU needs a name");
+        }
+        gpuFunctions.set(checker.getSymbolAtLocation(name)!, {
+          name: name.text,
+          node,
+        });
+        return;
+      }
+      // Inside a function of the CPU: a closure.
+      const type = fromTs(
+        checker.getContextualType(node as ts.Expression) ??
+          checker.getTypeAtLocation(node),
+        node,
+      );
+      if (type.k !== "closure") {
+        return fail(node, "expected a function type");
+      }
+      const captures = capturesOf(node).map(({ symbol, at, name }) => {
+        const captured = fromTs(
+          checker.getTypeOfSymbolAtLocation(symbol, at),
+          at,
+        );
+        if (captured.k === "list") {
+          return fail(at, "a closure cannot capture an array yet");
+        }
+        return { symbol, name, type: captured };
+      });
+      const literal = literals.size + 1;
+      literals.set(node, {
+        id: literal,
+        captures: captures.map((capture) => capture.name),
+      });
+      type.kinds.push({ id: type.kinds.length + 1, literal, node, captures });
+      return;
+    }
+    ts.forEachChild(node, collect);
+  };
+  collect(source);
+
+  // --- Declarations -----------------------------------------------------------
+
+  const declareRecord = (m: Module, name: string, fields: Field[]) => {
+    if (m.decls.get(name)) {
+      return;
+    }
+    m.decls.set(name, " ");
+    const kept = fields.filter((field) => stored(field.type));
+    const lines =
+      kept.length > 0
+        ? kept.map((field) => `  ${field.name}: ${typeName(m, field.type)},`)
+        : ["  _pad: u32,"];
+    m.decls.set(name, `struct ${name} {\n${lines.join("\n")}\n}`);
+  };
+
+  const typeName = (m: Module, t: GType): string => {
+    switch (t.k) {
+      case "f32":
+      case "u32":
+      case "bool":
+      case "vec2f":
+      case "vec3f":
+      case "vec4f":
+        return t.k;
+      case "struct":
+        declareRecord(m, t.name, t.fields);
+        return t.name;
+      case "closure":
+        if (!m.decls.get(t.name)) {
+          m.decls.set(t.name, " ");
+          for (const kind of t.kinds) {
+            declareRecord(m, `${t.name}_${kind.id}`, kind.captures);
+          }
+          const kinds = t.kinds.map(
+            (kind) => `  k${kind.id}: ${t.name}_${kind.id},`,
+          );
+          m.decls.set(
+            t.name,
+            `struct ${t.name} {\n  kind: u32,\n${kinds.join("\n")}\n}`,
+          );
+        }
+        return t.name;
+      case "element":
+        // Declared when the module is finished: its kinds can still grow.
+        m.elements.add(t);
+        return t.name;
+      case "list":
+        if (t.view) {
+          m.decls.set(
+            "View",
+            `struct View {\n  count: u32,\n  items: array<u32, ${CAPACITY}>,\n}`,
+          );
+          return "View";
+        }
+    }
+    throw new Error(`no WGSL type for ${typeKey(t)}`);
+  };
+
+  const declareElements = (m: Module) => {
+    const done = new Set<ElementType>();
+    while (done.size < m.elements.size) {
+      for (const el of [...m.elements]) {
+        if (done.has(el)) {
+          continue;
+        }
+        done.add(el);
+        for (const kind of el.kinds) {
+          const record = `${el.name}_${kind.id}`;
+          declareRecord(m, record, kind.props);
+          m.decls.set(
+            `${el.name}_make${kind.id}`,
+            `fn ${el.name}_make${kind.id}(props: ${record}) -> ${el.name} {\n  var e: ${el.name};\n  e.kind = ${kind.id}u;\n  e.k${kind.id} = props;\n  return e;\n}`,
+          );
+        }
+        const kinds = el.kinds.map(
+          (kind) => `  k${kind.id}: ${el.name}_${kind.id},`,
+        );
+        m.decls.set(
+          el.name,
+          `struct ${el.name} {\n  kind: u32,\n${kinds.join("\n")}\n}`,
+        );
+      }
+    }
+  };
+
+  // --- Expressions ------------------------------------------------------------
+
+  const emit = (cx: Cx, line: string) => cx.out.push(cx.indent + line);
+  const number = (value: number) =>
+    Number.isInteger(value) ? `${value}.0` : `${value}`;
+  const isVec = (t: GType) =>
+    t.k === "vec2f" || t.k === "vec3f" || t.k === "vec4f";
+  let elementCount = 0;
+
+  /** Gives the names of a pattern (`x`, or `{ a, b }`) the parts of a value. */
+  const bind = (scope: Scope, name: ts.BindingName, value: Value) => {
+    if (ts.isIdentifier(name)) {
+      scope.set(checker.getSymbolAtLocation(name)!, value);
+      return;
+    }
+    if (ts.isArrayBindingPattern(name)) {
+      return fail(name, "array patterns are not supported");
+    }
+    for (const element of name.elements) {
+      bind(
+        scope,
+        element.name,
+        member(
+          element,
+          value,
+          (element.propertyName ?? element.name).getText(source),
+        ),
+      );
+    }
+  };
+
+  const member = (at: ts.Node, value: Value, name: string): Value => {
+    const t = value.type;
+    if (t.k === "struct") {
+      const field = t.fields.find((f) => f.name === name);
+      if (!field) {
+        return fail(at, `${t.name} has no ${name}`);
+      }
+      return {
+        code: stored(field.type) ? `${value.code}.${name}` : "",
+        type: field.type,
+      };
+    }
+    if (isVec(t) && /^[xyzw]{1,4}$/.test(name)) {
+      const swizzle = [VOID, F32, VEC2, VEC3, VEC4][name.length];
+      return { code: `${value.code}.${name}`, type: swizzle };
+    }
+    if (t.k === "grid" && name === "size") {
+      return { code: t.size, type: VEC2 };
+    }
+    if (t.k === "list" && name === "length") {
+      return {
+        code: t.view
+          ? `f32(${value.code}.count)`
+          : `f32(arrayLength(&${t.base}))`,
+        type: F32,
+      };
+    }
+    return fail(at, `cannot read ${name} of a ${typeKey(t)}`);
+  };
+
+  const arithmetic = (
+    at: ts.Node,
+    op: string,
+    left: Value,
+    right: Value,
+  ): Value => {
+    const vector = [left.type, right.type].find(isVec);
+    const type = vector ?? F32;
+    const fits = (t: GType) => t.k === "f32" || typeKey(t) === typeKey(type);
+    if (!fits(left.type) || !fits(right.type)) {
+      return fail(
+        at,
+        `cannot apply ${op} to ${typeKey(left.type)} and ${typeKey(right.type)}`,
+      );
+    }
+    return { code: `(${left.code} ${op} ${right.code})`, type };
+  };
+
+  const BINARY: Partial<
+    Record<ts.SyntaxKind, [string, "arithmetic" | "compare" | "logic"]>
+  > = {
+    [ts.SyntaxKind.PlusToken]: ["+", "arithmetic"],
+    [ts.SyntaxKind.MinusToken]: ["-", "arithmetic"],
+    [ts.SyntaxKind.AsteriskToken]: ["*", "arithmetic"],
+    [ts.SyntaxKind.SlashToken]: ["/", "arithmetic"],
+    [ts.SyntaxKind.PercentToken]: ["%", "arithmetic"],
+    [ts.SyntaxKind.LessThanToken]: ["<", "compare"],
+    [ts.SyntaxKind.LessThanEqualsToken]: ["<=", "compare"],
+    [ts.SyntaxKind.GreaterThanToken]: [">", "compare"],
+    [ts.SyntaxKind.GreaterThanEqualsToken]: [">=", "compare"],
+    [ts.SyntaxKind.EqualsEqualsEqualsToken]: ["==", "compare"],
+    [ts.SyntaxKind.ExclamationEqualsEqualsToken]: ["!=", "compare"],
+    [ts.SyntaxKind.AmpersandAmpersandToken]: ["&&", "logic"],
+    [ts.SyntaxKind.BarBarToken]: ["||", "logic"],
+  };
+
+  const ASSIGN: Partial<Record<ts.SyntaxKind, string>> = {
+    [ts.SyntaxKind.EqualsToken]: "=",
+    [ts.SyntaxKind.PlusEqualsToken]: "+=",
+    [ts.SyntaxKind.MinusEqualsToken]: "-=",
+    [ts.SyntaxKind.AsteriskEqualsToken]: "*=",
+    [ts.SyntaxKind.SlashEqualsToken]: "/=",
+    [ts.SyntaxKind.PercentEqualsToken]: "%=",
+  };
+
+  /** The functions of the language that are WGSL's, and the type of what they return. */
+  const same = ([a]: Value[]) => a.type;
+  /** The widest of the arguments: `max(v, 0)` is a vector. */
+  const widest = (args: Value[]) =>
+    args.find((arg) => isVec(arg.type))?.type ?? F32;
+  const STD: Record<string, (args: Value[]) => GType> = {
+    ...Object.fromEntries(
+      [
+        "abs",
+        "ceil",
+        "cos",
+        "exp",
+        "floor",
+        "fract",
+        "log",
+        "round",
+        "saturate",
+        "sign",
+        "sin",
+        "sqrt",
+        "tan",
+        "normalize",
+        "reflect",
+      ].map((name) => [name, same]),
+    ),
+    ...Object.fromEntries(
+      ["max", "min", "pow", "step", "clamp", "mix", "smoothstep"].map(
+        (name) => [name, widest],
+      ),
+    ),
+    atan2: () => F32,
+    length: () => F32,
+    distance: () => F32,
+    dot: () => F32,
+    cross: () => VEC3,
+  };
+
+  const expr = (cx: Cx, node: ts.Expression): Value => {
+    if (
+      ts.isParenthesizedExpression(node) ||
+      ts.isAsExpression(node) ||
+      ts.isNonNullExpression(node)
+    ) {
+      return expr(cx, node.expression);
+    }
+    if (ts.isNumericLiteral(node)) {
+      return { code: number(Number(node.text)), type: F32 };
+    }
+    if (
+      node.kind === ts.SyntaxKind.TrueKeyword ||
+      node.kind === ts.SyntaxKind.FalseKeyword
+    ) {
+      return { code: node.getText(source), type: BOOL };
+    }
+    if (ts.isPrefixUnaryExpression(node)) {
+      const operand = expr(cx, node.operand);
+      if (node.operator === ts.SyntaxKind.MinusToken) {
+        return { code: `(-${operand.code})`, type: operand.type };
+      }
+      if (node.operator === ts.SyntaxKind.ExclamationToken) {
+        return { code: `(!${operand.code})`, type: BOOL };
+      }
+    }
+    if (ts.isIdentifier(node)) {
+      return variable(cx, node);
+    }
+    if (ts.isBinaryExpression(node)) {
+      const binary = BINARY[node.operatorToken.kind];
+      if (!binary) {
+        return fail(node, "this operator is not supported here");
+      }
+      const [op, kind] = binary;
+      const left = expr(cx, node.left);
+      const right = expr(cx, node.right);
+      return kind === "arithmetic"
+        ? arithmetic(node, op, left, right)
+        : { code: `(${left.code} ${op} ${right.code})`, type: BOOL };
+    }
+    if (ts.isConditionalExpression(node)) {
+      // Both sides are computed: WGSL has no lazy choice between values.
+      const [yes, no] = [expr(cx, node.whenTrue), expr(cx, node.whenFalse)];
+      return {
+        code: `select(${no.code}, ${yes.code}, ${expr(cx, node.condition).code})`,
+        type: isVec(no.type) ? no.type : yes.type,
+      };
+    }
+    if (ts.isPropertyAccessExpression(node)) {
+      if (
+        node.expression.getText(source) === "Math" &&
+        node.name.text === "PI"
+      ) {
+        return { code: number(Math.PI), type: F32 };
+      }
+      return member(node, expr(cx, node.expression), node.name.text);
+    }
+    if (ts.isCallExpression(node)) {
+      return call(cx, node);
+    }
+    if (ts.isJsxSelfClosingElement(node) || ts.isJsxElement(node)) {
+      return element(cx, node);
+    }
+    return fail(node, "this expression is not supported on the GPU");
+  };
+
+  const variable = (cx: Cx, node: ts.Identifier): Value => {
+    const symbol = resolve(node);
+    const known = symbol && cx.scope.get(symbol);
+    if (known) {
+      return known;
+    }
+    // A constant of the module is pasted in: it is known when compiling.
+    const decl = symbol?.valueDeclaration;
+    if (
+      decl &&
+      ts.isVariableDeclaration(decl) &&
+      decl.initializer &&
+      !enclosingFn(decl) &&
+      !isFn(decl.initializer)
+    ) {
+      return expr({ ...cx, scope: new Scope() }, decl.initializer);
+    }
+    return fail(node, `${node.text} cannot be read on the GPU`);
+  };
+
+  const call = (cx: Cx, node: ts.CallExpression): Value => {
+    const callee = node.expression;
+    if (ts.isPropertyAccessExpression(callee)) {
+      const target = expr(cx, callee.expression);
+      if (target.type.k === "list" && callee.name.text === "filter") {
+        return filter(cx, node, target);
+      }
+      if (target.type.k === "grid" && callee.name.text === "at") {
+        const grid = target.type;
+        const cell = cx.m.fresh("_cell");
+        const at = expr(cx, node.arguments[0]).code;
+        emit(
+          cx,
+          `let ${cell} = vec2u(clamp(${at}, vec2f(), ${grid.size} - 1.0));`,
+        );
+        return {
+          code: `${grid.global}[${cell}.y * u32(${grid.size}.x) + ${cell}.x]`,
+          type: grid.elem,
+        };
+      }
+      return fail(node, `no method ${callee.name.text} on the GPU`);
+    }
+    const name = builtin(callee);
+    if (name === "useCompute") {
+      return { code: "_ctx", type: CTX };
+    }
+    const args = node.arguments.map((arg) => expr(cx, arg));
+    const constructed = { vec2: VEC2, vec3: VEC3, vec4: VEC4 }[name ?? ""];
+    if (name && constructed) {
+      return {
+        code: `${name}f(${args.map((arg) => arg.code).join(", ")})`,
+        type: constructed,
+      };
+    }
+    if (name === "mod") {
+      // GLSL's: the result has the sign of the divisor.
+      const [x, y] = args;
+      return {
+        code: `(${x.code} - ${y.code} * floor(${x.code} / ${y.code}))`,
+        type: x.type,
+      };
+    }
+    if (name && STD[name]) {
+      const type = STD[name](args);
+      // WGSL wants `max(v, vec3f(0.0))` where a program writes `max(v, 0)`.
+      const passed = args.map((arg) =>
+        STD[name] === widest && isVec(type) && arg.type.k === "f32"
+          ? `${type.k}(${arg.code})`
+          : arg.code,
+      );
+      return { code: `${name}(${passed.join(", ")})`, type };
+    }
+    const symbol = resolve(callee);
+    const fn = symbol && gpuFunctions.get(symbol);
+    if (fn) {
+      return callFunction(cx, fn, args);
+    }
+    const target = expr(cx, callee);
+    if (target.type.k === "closure") {
+      return callClosure(cx, { code: target.code, type: target.type }, args);
+    }
+    return fail(node, "this cannot be called on the GPU");
+  };
+
+  /** Compiles a function for the arguments it is called with, once. */
+  const callFunction = (
+    cx: Cx,
+    fn: { name: string; node: FnNode },
+    args: Value[],
+  ): Value => {
+    const key = `${fn.name}(${args.map((arg) => typeKey(arg.type)).join(",")})`;
+    let compiled = cx.m.functions.get(key);
+    if (!compiled) {
+      const name = cx.m.unique(fn.name);
+      const scope = new Scope();
+      const params: string[] = [];
+      fn.node.parameters.forEach((param, i) => {
+        if (stored(args[i].type)) {
+          params.push(`_a${i}: ${typeName(cx.m, args[i].type)}`);
+        }
+        bind(scope, param.name, {
+          code: stored(args[i].type) ? `_a${i}` : "",
+          type: args[i].type,
+        });
+      });
+      compiled = { name, returns: body(cx.m, name, fn.node, scope, params) };
+      cx.m.functions.set(key, compiled);
+    }
+    const passed = args
+      .filter((arg) => stored(arg.type))
+      .map((arg) => arg.code);
+    return {
+      code: `${compiled.name}(${[...passed, "_ctx"].join(", ")})`,
+      type: compiled.returns,
+    };
+  };
+
+  /** Calling a closure is a switch on which function it is. */
+  const callClosure = (
+    cx: Cx,
+    callee: Value & { type: ClosureType },
+    args: Value[],
+  ): Value => {
+    const t = callee.type;
+    const dispatcher = `call_${t.name}`;
+    if (!cx.m.decls.has(dispatcher)) {
+      cx.m.decls.set(dispatcher, " ");
+      const closure = typeName(cx.m, t);
+      const returns = typeName(cx.m, t.returns);
+      const cases = t.kinds.map((kind) => {
+        const name = `${t.name}_${kind.id}_call`;
+        const scope = new Scope();
+        for (const capture of kind.captures) {
+          scope.set(capture.symbol, {
+            code: `_env.${capture.name}`,
+            type: capture.type,
+          });
+        }
+        // Every function of the type takes its parameters, named or not.
+        const params = [`_env: ${t.name}_${kind.id}`];
+        t.params.forEach((type, i) => {
+          params.push(`_p${i}: ${typeName(cx.m, type)}`);
+          const param = kind.node.parameters[i];
+          if (param) {
+            bind(scope, param.name, { code: `_p${i}`, type });
+          }
+        });
+        body(cx.m, name, kind.node, scope, params);
+        const passed = [
+          `c.k${kind.id}`,
+          ...t.params.map((_, i) => `a${i}`),
+          "_ctx",
+        ];
+        return `    case ${kind.id}u: { return ${name}(${passed.join(", ")}); }`;
+      });
+      const params = t.params
+        .map((param, i) => `, a${i}: ${typeName(cx.m, param)}`)
+        .join("");
+      cx.m.decls.set(
+        dispatcher,
+        `fn ${dispatcher}(c: ${closure}${params}, _ctx: Ctx) -> ${returns} {\n  switch c.kind {\n${cases.join("\n")}\n    default: { return ${returns}(); }\n  }\n}`,
+      );
+    }
+    return {
+      code: `${dispatcher}(${[callee.code, ...args.map((arg) => arg.code), "_ctx"].join(", ")})`,
+      type: t.returns,
+    };
+  };
+
+  /** Loops over a list: `each` receives an item and its index in the list's buffer. */
+  const forEach = (
+    cx: Cx,
+    list: Value,
+    each: (inner: Cx, item: Value, index: string) => void,
+  ) => {
+    const type = list.type as ListType;
+    cx.m.buffers.set(type.base, type.elem);
+    const [i, index, item] = [
+      cx.m.fresh("_i"),
+      cx.m.fresh("_at"),
+      cx.m.fresh("_item"),
+    ];
+    const count = type.view
+      ? `${list.code}.count`
+      : `arrayLength(&${type.base})`;
+    emit(cx, `for (var ${i} = 0u; ${i} < ${count}; ${i}++) {`);
+    const inner: Cx = {
+      ...cx,
+      scope: new Scope(cx.scope),
+      indent: `${cx.indent}  `,
+    };
+    emit(
+      inner,
+      `let ${index} = ${type.view ? `${list.code}.items[${i}]` : i};`,
+    );
+    emit(inner, `let ${item} = ${type.base}[${index}];`);
+    each(inner, { code: item, type: type.elem }, index);
+    emit(cx, "}");
+  };
+
+  /** `list.filter(...)`: a view, made of the indices of the items that are kept. */
+  const filter = (cx: Cx, node: ts.CallExpression, list: Value): Value => {
+    const [keep] = node.arguments;
+    if (!keep || !ts.isArrowFunction(keep) || ts.isBlock(keep.body)) {
+      return fail(
+        node,
+        "filter takes an arrow function that is one expression",
+      );
+    }
+    const type = list.type as ListType;
+    const view = cx.m.fresh("_view");
+    const viewType: ListType = {
+      k: "list",
+      elem: type.elem,
+      base: type.base,
+      view: true,
+    };
+    emit(cx, `var ${view}: ${typeName(cx.m, viewType)};`);
+    forEach(cx, list, (inner, item, index) => {
+      if (keep.parameters[0]) {
+        bind(inner.scope, keep.parameters[0].name, item);
+      }
+      const kept = expr(inner, keep.body as ts.Expression);
+      emit(inner, `if (${kept.code} && ${view}.count < ${CAPACITY}u) {`);
+      emit(inner, `  ${view}.items[${view}.count] = ${index};`);
+      emit(inner, `  ${view}.count += 1u;`);
+      emit(inner, "}");
+    });
+    return { code: view, type: viewType };
+  };
+
+  /** `<Component prop={value} />`: a record of which component and its props. Nothing is called. */
+  const element = (
+    cx: Cx,
+    node: ts.JsxSelfClosingElement | ts.JsxElement,
+  ): Value => {
+    const opening = ts.isJsxElement(node) ? node.openingElement : node;
+    const symbol = resolve(opening.tagName);
+    const component = symbol && gpuFunctions.get(symbol);
+    if (!component) {
+      return fail(
+        node,
+        `a component is a function of the module marked "use gpu"`,
+      );
+    }
+    const props = opening.attributes.properties.map((attribute) => {
+      if (
+        !ts.isJsxAttribute(attribute) ||
+        !attribute.initializer ||
+        !ts.isJsxExpression(attribute.initializer) ||
+        !attribute.initializer.expression
+      ) {
+        return fail(attribute, "a prop is written name={value}");
+      }
+      return {
+        name: attribute.name.getText(source),
+        value: expr(cx, attribute.initializer.expression),
+      };
+    });
+    const el = (cx.fn.element ??= {
+      k: "element",
+      name: `Element${++elementCount}`,
+      kinds: [],
+    });
+    const key = `${component.name}(${props.map((prop) => `${prop.name}:${typeKey(prop.value.type)}`).join(",")})`;
+    let kind = el.kinds.find((candidate) => candidate.key === key);
+    if (!kind) {
+      kind = {
+        id: el.kinds.length + 1,
+        key,
+        component: component.name,
+        node: component.node,
+        props: props.map((prop) => ({
+          name: prop.name,
+          type: prop.value.type,
+        })),
+      };
+      el.kinds.push(kind);
+    }
+    cx.m.elements.add(el);
+    const kept = props
+      .filter((prop) => stored(prop.value.type))
+      .map((prop) => prop.value.code);
+    const record = `${el.name}_${kind.id}(${kept.length > 0 ? kept.join(", ") : "0u"})`;
+    return { code: `${el.name}_make${kind.id}(${record})`, type: el };
+  };
+
+  /** Rendering an element is calling its component, here. */
+  const render = (cx: Cx, value: Value & { type: ElementType }): Value => {
+    const el = value.type;
+    const name = `${el.name}_render`;
+    let compiled = cx.m.functions.get(name);
+    if (!compiled) {
+      cx.m.elements.add(el);
+      let returns: GType | undefined;
+      const cases = el.kinds.map((kind) => {
+        const component = cx.m.unique(kind.component);
+        const scope = new Scope();
+        const [param] = kind.node.parameters;
+        if (param) {
+          bind(scope, param.name, {
+            code: "_props",
+            type: {
+              k: "struct",
+              name: `${el.name}_${kind.id}`,
+              fields: kind.props,
+            },
+          });
+        }
+        const result = body(cx.m, component, kind.node, scope, [
+          `_props: ${el.name}_${kind.id}`,
+        ]);
+        if (returns && typeKey(returns) !== typeKey(result)) {
+          return fail(
+            kind.node,
+            `${kind.component} returns a ${typeKey(result)} where another component returns a ${typeKey(returns)}`,
+          );
+        }
+        returns = result;
+        return `    case ${kind.id}u: { return ${component}(e.k${kind.id}, _ctx); }`;
+      });
+      compiled = { name, returns: returns ?? VOID };
+      const result = typeName(cx.m, compiled.returns);
+      cx.m.decls.set(
+        name,
+        `fn ${name}(e: ${el.name}, _ctx: Ctx) -> ${result} {\n  switch e.kind {\n${cases.join("\n")}\n    default: { return ${result}(); }\n  }\n}`,
+      );
+      cx.m.functions.set(name, compiled);
+    }
+    return {
+      code: `${compiled.name}(${value.code}, _ctx)`,
+      type: compiled.returns,
+    };
+  };
+
+  // --- Statements -------------------------------------------------------------
+
+  /** `a = b`, `a += b`, `a++`: what WGSL only has as statements. */
+  const assignment = (cx: Cx, node: ts.Expression): string | undefined => {
+    if (ts.isBinaryExpression(node) && ASSIGN[node.operatorToken.kind]) {
+      const target = expr(cx, node.left);
+      return `${target.code} ${ASSIGN[node.operatorToken.kind]} ${expr(cx, node.right).code}`;
+    }
+    if (ts.isPostfixUnaryExpression(node) || ts.isPrefixUnaryExpression(node)) {
+      const by = {
+        [ts.SyntaxKind.PlusPlusToken]: "+=",
+        [ts.SyntaxKind.MinusMinusToken]: "-=",
+      }[node.operator as number];
+      if (by) {
+        return `${expr(cx, node.operand).code} ${by} 1.0`;
+      }
+    }
+    return undefined;
+  };
+
+  const statement = (cx: Cx, node: ts.Statement): void => {
+    if (ts.isExpressionStatement(node)) {
+      const e = node.expression;
+      if (ts.isStringLiteral(e)) {
+        return; // "use gpu"
+      }
+      emit(cx, `${assignment(cx, e) ?? expr(cx, e).code};`);
+      return;
+    }
+    if (ts.isForStatement(node) || ts.isWhileStatement(node)) {
+      // A WGSL loop with its test first and its step in `continuing`, so that
+      // `continue` still steps.
+      emit(cx, "{");
+      const outer: Cx = {
+        ...cx,
+        scope: new Scope(cx.scope),
+        indent: `${cx.indent}  `,
+      };
+      if (ts.isForStatement(node) && node.initializer) {
+        if (!ts.isVariableDeclarationList(node.initializer)) {
+          return fail(node, "a for loop declares its variable with let");
+        }
+        for (const declaration of node.initializer.declarations) {
+          if (!ts.isIdentifier(declaration.name) || !declaration.initializer) {
+            return fail(declaration, "a loop variable is a name with a value");
+          }
+          const value = expr(outer, declaration.initializer);
+          emit(outer, `var ${declaration.name.text} = ${value.code};`);
+          outer.scope.set(checker.getSymbolAtLocation(declaration.name)!, {
+            code: declaration.name.text,
+            type: value.type,
+          });
+        }
+      }
+      emit(outer, "loop {");
+      const inner: Cx = { ...outer, indent: `${outer.indent}  ` };
+      const condition = ts.isForStatement(node)
+        ? node.condition
+        : node.expression;
+      if (condition) {
+        emit(inner, `if (!${expr(inner, condition).code}) { break; }`);
+      }
+      block(outer, node.statement);
+      if (ts.isForStatement(node) && node.incrementor) {
+        const stepped = assignment(inner, node.incrementor);
+        if (!stepped) {
+          return fail(
+            node.incrementor,
+            "a loop steps with ++, -- or an assignment",
+          );
+        }
+        emit(inner, `continuing { ${stepped}; }`);
+      }
+      emit(outer, "}");
+      emit(cx, "}");
+      return;
+    }
+    if (node.kind === ts.SyntaxKind.BreakStatement) {
+      emit(cx, "break;");
+      return;
+    }
+    if (node.kind === ts.SyntaxKind.ContinueStatement) {
+      emit(cx, "continue;");
+      return;
+    }
+    if (ts.isVariableStatement(node)) {
+      const isConst = (node.declarationList.flags & ts.NodeFlags.Const) !== 0;
+      for (const declaration of node.declarationList.declarations) {
+        if (!declaration.initializer) {
+          return fail(declaration, "a variable needs a value");
+        }
+        const value = expr(cx, declaration.initializer);
+        // A value that is already a name (or takes no room) is used as it is.
+        const named =
+          !stored(value.type) || /^_?[A-Za-z][A-Za-z0-9_]*$/.test(value.code);
+        if (ts.isIdentifier(declaration.name) && !(isConst && named)) {
+          const name = declaration.name.text;
+          emit(cx, `${isConst ? "let" : "var"} ${name} = ${value.code};`);
+          cx.scope.set(checker.getSymbolAtLocation(declaration.name)!, {
+            code: name,
+            type: value.type,
+          });
+        } else if (named) {
+          bind(cx.scope, declaration.name, value);
+        } else {
+          const temp = cx.m.fresh("_v");
+          emit(cx, `let ${temp} = ${value.code};`);
+          bind(cx.scope, declaration.name, { code: temp, type: value.type });
+        }
+      }
+      return;
+    }
+    if (ts.isReturnStatement(node)) {
+      if (!node.expression) {
+        emit(cx, "return;");
+        return;
+      }
+      const value = expr(cx, node.expression);
+      if (cx.fn.returns && typeKey(cx.fn.returns) !== typeKey(value.type)) {
+        return fail(
+          node,
+          `returns a ${typeKey(value.type)} here and a ${typeKey(cx.fn.returns)} above`,
+        );
+      }
+      cx.fn.returns = value.type;
+      emit(cx, `return ${value.code};`);
+      return;
+    }
+    if (ts.isIfStatement(node)) {
+      emit(cx, `if (${expr(cx, node.expression).code}) {`);
+      block(cx, node.thenStatement);
+      if (node.elseStatement) {
+        emit(cx, "} else {");
+        block(cx, node.elseStatement);
+      }
+      emit(cx, "}");
+      return;
+    }
+    if (ts.isForOfStatement(node)) {
+      const list = expr(cx, node.expression);
+      const [declaration] = ts.isVariableDeclarationList(node.initializer)
+        ? node.initializer.declarations
+        : [];
+      if (list.type.k !== "list" || !declaration) {
+        return fail(node, "for...of loops over an array, with const");
+      }
+      forEach(cx, list, (inner, item) => {
+        bind(inner.scope, declaration.name, item);
+        block({ ...inner, indent: cx.indent }, node.statement);
+      });
+      return;
+    }
+    if (ts.isBlock(node)) {
+      emit(cx, "{");
+      block(cx, node);
+      emit(cx, "}");
+      return;
+    }
+    return fail(node, "this statement is not supported on the GPU");
+  };
+
+  /** The statements of `node`, one level deeper. */
+  const block = (cx: Cx, node: ts.Statement) => {
+    const inner: Cx = {
+      ...cx,
+      scope: new Scope(cx.scope),
+      indent: `${cx.indent}  `,
+    };
+    for (const child of ts.isBlock(node) ? node.statements : [node]) {
+      statement(inner, child);
+    }
+  };
+
+  /** Compiles the body of `fn` as the WGSL function `name`, and says what it returns. */
+  const body = (
+    m: Module,
+    name: string,
+    fn: FnNode,
+    scope: Scope,
+    params: string[],
+  ): GType => {
+    const cx: Cx = {
+      m,
+      scope: new Scope(scope),
+      out: [],
+      indent: "  ",
+      fn: {},
+    };
+    if (ts.isBlock(fn.body!)) {
+      for (const child of fn.body.statements) {
+        statement(cx, child);
+      }
+    } else {
+      const value = expr(cx, fn.body as ts.Expression);
+      cx.fn.returns = value.type;
+      emit(cx, `return ${value.code};`);
+    }
+    const returns = cx.fn.returns ?? VOID;
+    const result = returns.k === "void" ? "" : ` -> ${typeName(m, returns)}`;
+    m.decls.set(
+      name,
+      `fn ${name}(${[...params, "_ctx: Ctx"].join(", ")})${result} {\n${cx.out.join("\n")}\n}`,
+    );
+    return returns;
+  };
+
+  // --- Passes -----------------------------------------------------------------
+
+  const kernelOf = (site: Site): Kernel => {
+    const m = new Module();
+    const scope = new Scope();
+    const uploads: Kernel["uploads"] = [];
+    const grids: Kernel["grids"] = [];
+    const gridTypes = new Map<string, GType>();
+    const values: Field[] = [];
+    for (const capture of site.captures) {
+      const captured = checker.getTypeOfSymbolAtLocation(
+        capture.symbol,
+        capture.at,
+      );
+      const from = gridOf.get(capture.symbol);
+      const isGrid =
+        captured.symbol?.name === "Grid" &&
+        ours(captured.symbol.declarations?.[0]);
+      if (from || isGrid) {
+        // What its cells hold: known from the pass that made it, or else from
+        // its type (a parameter, or the result of the frame before).
+        if (from && !from.output) {
+          return fail(
+            capture.at,
+            `${capture.name} is computed after it is read`,
+          );
+        }
+        const [cell] = checker.getTypeArguments(captured as ts.TypeReference);
+        const elem = from?.output ?? fromTs(cell, capture.at);
+        const global = `grid_${capture.name}`;
+        // Its size is only known when the pass runs: the runtime sends it.
+        const size = `${capture.name}_size`;
+        grids.push({ capture: capture.name, global });
+        gridTypes.set(global, elem);
+        values.push({ name: size, type: VEC2 });
+        scope.set(capture.symbol, {
+          code: global,
+          type: { k: "grid", elem, global, size: `_values.${size}` },
+        });
+        continue;
+      }
+      const type = fromTs(captured, capture.at);
+      if (type.k === "list") {
+        const global = `pass${site.id}_${capture.name}`;
+        uploads.push({
+          capture: capture.name,
+          global,
+          layout: layoutOf(type.elem),
+        });
+        scope.set(capture.symbol, {
+          code: "",
+          type: { ...type, base: global },
+        });
+      } else {
+        values.push({ name: capture.name, type });
+        scope.set(capture.symbol, { code: `_values.${capture.name}`, type });
+      }
+    }
+
+    m.decls.set("Ctx", "struct Ctx {\n  p: vec2f,\n  screen: vec2f,\n}");
+    const kernelScope = new Scope(scope);
+    const [cell] = site.kernel.parameters;
+    if (cell) {
+      bind(kernelScope, cell.name, { code: "_cell", type: VEC2 });
+    }
+    const returned = body(m, "kernel", site.kernel, kernelScope, [
+      "_cell: vec2f",
+    ]);
+    // What the kernel returns is what the pass keeps, unless it is an element:
+    // then the pass renders it, in this cell.
+    const main: Cx = { m, scope: new Scope(), out: [], indent: "  ", fn: {} };
+    let result: Value = { code: "kernel(_cell, _ctx)", type: returned };
+    if (result.type.k === "element") {
+      result = render(main, { code: result.code, type: result.type });
+    }
+    if (!stored(result.type)) {
+      return fail(site.kernel, "this kernel computes nothing that can be kept");
+    }
+    site.output = result.type;
+    const output = typeName(m, result.type);
+    for (const grid of grids) {
+      m.buffers.set(grid.global, gridTypes.get(grid.global)!);
+    }
+    const bindings = [...m.buffers.keys()];
+    const buffers = bindings.map(
+      (global, i) =>
+        `@group(0) @binding(${i + 1}) var<storage, read> ${global}: array<${typeName(m, m.buffers.get(global)!)}>;`,
+    );
+    if (values.length > 0) {
+      declareRecord(m, "Values", values);
+      buffers.push(
+        `@group(0) @binding(${bindings.length + 1}) var<storage, read> _values: Values;`,
+      );
+    }
+    declareElements(m);
+    const wgsl = [
+      `@group(0) @binding(0) var<storage, read_write> _out: array<${output}>;`,
+      ...buffers,
+      ...[...m.decls.values()].filter((decl) => decl.trim() !== ""),
+      [
+        "@compute @workgroup_size(8, 8)",
+        "fn main(@builtin(global_invocation_id) id: vec3u) {",
+        `  if (id.x >= ${site.width}u || id.y >= ${site.height}u) {`,
+        "    return;",
+        "  }",
+        "  let _cell = vec2f(f32(id.x), f32(id.y));",
+        `  let _ctx = Ctx(_cell + 0.5, vec2f(${site.width}.0, ${site.height}.0));`,
+        ...main.out,
+        `  _out[id.y * ${site.width}u + id.x] = ${result.code};`,
+        "}",
+      ].join("\n"),
+    ].join("\n\n");
+    return {
+      wgsl,
+      width: site.width,
+      height: site.height,
+      output: layoutOf(result.type),
+      uploads,
+      grids,
+      bindings,
+      ...(values.length > 0
+        ? { values: { layout: recordLayout(values) } }
+        : {}),
+    };
+  };
+
+  const manifest: Manifest = { kernels: [...sites.values()].map(kernelOf) };
+
+  // --- The CPU half -----------------------------------------------------------
+
+  const f = ts.factory;
+  const runtimeCall = (method: string, args: ts.Expression[]) =>
+    f.createCallExpression(
+      f.createPropertyAccessExpression(f.createIdentifier("__gpu"), method),
+      undefined,
+      args,
+    );
+  const record = (names: string[]) =>
+    f.createObjectLiteralExpression(
+      names.map((name) => f.createShorthandPropertyAssignment(name)),
+    );
+
+  const transformer: ts.TransformerFactory<ts.SourceFile> =
+    (context) => (sourceFile) => {
+      const visit = (node: ts.Node): ts.Node => {
+        const site = ts.isCallExpression(node) ? sites.get(node) : undefined;
+        if (site) {
+          // The kernel is gone: the pass is named, and given what its kernel captured.
+          const captures = record(site.captures.map((capture) => capture.name));
+          return runtimeCall("compute", [
+            f.createNumericLiteral(site.id),
+            captures,
+          ]);
+        }
+        if (isFn(node)) {
+          const literal = literals.get(node);
+          if (literal) {
+            // A closure is what it captured, and which function it is.
+            return runtimeCall("closure", [
+              f.createNumericLiteral(literal.id),
+              record(literal.captures),
+            ]);
+          }
+          if (isGpu(node) && !ts.isFunctionDeclaration(node)) {
+            return runtimeCall("gpuOnly", []);
+          }
+        }
+        if (
+          runtime !== MODULE &&
+          ts.isImportDeclaration(node) &&
+          ts.isStringLiteral(node.moduleSpecifier) &&
+          node.moduleSpecifier.text === MODULE
+        ) {
+          return f.updateImportDeclaration(
+            node,
+            node.modifiers,
+            node.importClause,
+            f.createStringLiteral(runtime),
+            node.attributes,
+          );
+        }
+        return ts.visitEachChild(node, visit, context);
+      };
+      return ts.visitEachChild(sourceFile, visit, context);
+    };
+
+  let js = "";
+  program.emit(source, (_name, text) => (js = text), undefined, false, {
+    before: [transformer],
+  });
+  const header = [
+    `import { register as __register } from ${JSON.stringify(runtime)};`,
+    `const __gpu = __register(${JSON.stringify(manifest)});`,
+  ];
+  return { js: `${header.join("\n")}\n${js}`, manifest };
+};

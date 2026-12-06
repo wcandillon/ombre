@@ -1,0 +1,44 @@
+---
+title: Limits
+description: What the proof of concept does not do.
+---
+
+Rétine supports what its examples and tests use, and little more.
+
+## The language
+
+- **Numbers are `f32`.** There are no integers in a program, loop counters included.
+- **Statements:** `const`, `let`, assignment, `if`, `for`, `while`, `for...of` over an array, `break`, `continue`, `return`.
+- **Expressions:** arithmetic and comparisons on numbers and vectors, `a ? b : c` (both sides are computed), calls, property access, JSX.
+- **Vectors:** `Vec2`, `Vec3`, `Vec4`, with their constructors and swizzles.
+- **Built-ins:** the usual ones of WGSL (`length`, `dot`, `normalize`, `mix`, `clamp`, `smoothstep`, `sin`, `exp`...), and `mod`.
+- **Arrays:** `for...of`, `filter` with a one-expression arrow, and `length`.
+- **No objects made on the GPU.** A function returns a number, a vector or an element.
+- **One module.** A program cannot import another program.
+
+## Lists have a capacity
+
+A filtered list holds 16 items. The GPU allocates nothing, so the rest is dropped.
+On a dense scene this gives wrong pixels: one test documents it.
+
+A real version would count first, then allocate, in two dispatches.
+
+## Passes
+
+- The size of a pass is given as numbers known when compiling.
+- A captured array cannot be empty.
+- A pass renders one element, one step. An element inside props is not supported.
+- A pass reads an earlier pass through a variable of the function around it, typed `Grid<T>`. A grid kept in a variable of the module has to be passed as a parameter.
+- Every frame is read back to be shown: there is no pass that writes to the screen.
+
+## Closures and elements
+
+- A closure is made on the CPU. It cannot capture an array.
+- An element is made on the GPU. JSX in CPU code is refused.
+- The kinds of a closure type are closed when compiling: a new kind is a new shader.
+
+## Types and tooling
+
+- **Operators need `"use gpu"`.** `p / 16` on vectors only type-checks inside a function that carries the directive. It relies on [tsover](https://github.com/software-mansion-labs/tsover), a TypeScript that supports operator overloading.
+- **GPU code does not run on the CPU.** A component cannot be called from JavaScript, for hit testing for instance.
+- **The compiler needs Node.** It uses TypeScript's type checker, which is why the playground compiles in its dev server.

@@ -1,0 +1,15 @@
+{
+  "title": "Documentation",
+  "pages": [
+    "---Getting Started---",
+    "intro",
+    "running",
+    "examples",
+    "---The Language---",
+    "closures",
+    "components",
+    "---Under the Hood---",
+    "compiler",
+    "limits"
+  ]
+}

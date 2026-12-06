@@ -1,0 +1,30 @@
+{
+  "compilerOptions": {
+    "types": ["@webgpu/types", "vite/client", "node"],
+    "target": "es2022",
+    "useDefineForClassFields": true,
+    "lib": ["es2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "skipLibCheck": true,
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "moduleDetection": "force",
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noUncheckedSideEffectImports": true,
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["./src/*"],
+      "retine": ["../../packages/retine/src/index.ts"],
+      "retine/jsx-runtime": ["../../packages/retine/src/jsx-runtime.ts"]
+    }
+  },
+  "include": ["src", "*.config.ts"],
+  // The examples are programs: their JSX is the language's, not React's.
+  // They have their own tsconfig.
+  "exclude": ["src/examples/*.tsx"]
+}

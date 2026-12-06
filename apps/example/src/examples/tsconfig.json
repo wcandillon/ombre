@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "types": ["@webgpu/types"],
+    "jsx": "react-jsx",
+    "jsxImportSource": "retine",
+    "baseUrl": "../..",
+    "paths": {
+      "retine": ["../../packages/retine/src/index.ts"],
+      "retine/jsx-runtime": ["../../packages/retine/src/jsx-runtime.ts"]
+    }
+  },
+  "include": ["*.tsx"],
+  "exclude": []
+}
