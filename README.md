@@ -77,7 +77,7 @@ You never write one: the compiler derives it from your types.
 | An object type | A struct, fields in order. An object literal on the GPU makes one |
 | A tuple, such as `[Vec2, Vec2, Vec2]` | A fixed-size array, `array<vec2f, 3>`, stored inline |
 | An array, `T[]` | A storage buffer of any length |
-| A function type, such as `Shape` | A tagged union: a `kind`, then the captures of each function of that type in the module |
+| A function type, such as `Shape` | A tagged union: a `kind`, then the captures of each function of that type in the module. WGSL has no function pointers: a call is a `switch` on the kind |
 | A JSX element | A tagged union: a `kind`, then the props of each component |
 
 Use a tuple when the length is fixed: it travels inside the value that holds it.

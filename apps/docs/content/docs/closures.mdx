@@ -70,6 +70,30 @@ In your program you just write `shape(p)`.
 Every function of the module with the type `Shape` is a case of that `switch`.
 New props are data. A new kind of shape is a new case, so a new shader.
 
+## Function pointers
+
+WGSL has no function pointers: a shader cannot hold the address of a function and call it.
+A closure is how Rétine gets the same thing: which function (its kind), and a `switch` on it where it is called.
+
+A function of the module works too, wherever a function type is expected.
+It becomes one more kind of that type, one that captured nothing:
+
+```tsx
+type Shape = (p: Vec2) => number;
+
+const unit = (p: Vec2) => {
+  "use gpu";
+  return length(p) - 1;
+};
+
+const drawings = [unit, circle({ c: vec2(128, 128), r: 64 })]; // two kinds of Shape
+```
+
+On the CPU, `unit` crosses as `{ $closure: 2, captures: {} }`. On the GPU, it is a case of `call_Shape`, next to `circle`.
+It can also be given to a variable on the GPU: `const shape: Shape = unit;`.
+
+The set of functions a value can be is known when compiling, as for closures. A call costs a `switch`, not an indirect jump.
+
 ## In a scene
 
 Closures are values. Put them in objects and arrays:
@@ -93,8 +117,9 @@ Changing it afterwards changes nothing on the GPU.
 
 ## What a closure can capture
 
-- Numbers and vectors.
-- Other closures.
+- Numbers, integers and vectors.
+- Objects and tuples of them.
+- Other closures, and functions of the module.
 - Not an array, for now.
 
 Constants of the module are not captured: they are known when compiling, and pasted into the shader.
