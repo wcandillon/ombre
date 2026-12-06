@@ -120,7 +120,8 @@ const March = ({ things, eye }: { things: Thing[]; eye: Vec3 }) => {
   return vec4(mix(lit, sky, 1 - exp(-0.0015 * t * t)), 1);
 };
 
-export const render = (time: number) => {
+// `size` is the side of the picture, in pixels.
+export const render = (time: number, _mouse?: unknown, size = 256) => {
   const things: Thing[] = [
     { solid: floor({ y: 0 }), color: vec3(0.85, 0.85, 0.8) },
     {
@@ -137,5 +138,5 @@ export const render = (time: number) => {
     },
   ];
   const eye = vec3(0, 1.6, 5);
-  return compute([256, 256], () => <March things={things} eye={eye} />);
+  return compute([size, size], () => <March things={things} eye={eye} />);
 };

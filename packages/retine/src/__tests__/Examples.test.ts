@@ -14,6 +14,12 @@ const EXAMPLES: [id: string, frames: number][] = [
   ["reaction-diffusion", 120],
   ["jump-flood", 1],
   ["fluid", 90],
+  ["film", 60],
+  ["solar", 1],
+  ["ghosted-o", 19],
+  ["primitives", 1],
+  ["buddhabrot", 30],
+  ["black-hole", 600],
 ];
 
 test.each(EXAMPLES)("%s", async (id, frames) => {
@@ -22,6 +28,7 @@ test.each(EXAMPLES)("%s", async (id, frames) => {
   for (let frame = 1; frame < frames; frame++) {
     out = program.render(frame / 60);
   }
-  const image = typeof out.then === "function" ? out : out.image;
+  // One pass, or an object of passes: the first one is the picture.
+  const image = typeof out.then === "function" ? out : Object.values(out)[0];
   await checkImageData(toImage(await image), `snapshots/examples/${id}.png`);
 });

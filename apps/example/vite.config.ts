@@ -5,8 +5,21 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 
 import { compile } from "../../packages/retine/src/compiler";
+import type { Manifest } from "../../packages/retine/src/layout";
+
+import { RUNTIME, slug } from "./src/lib/links";
 
 const retine = path.resolve(__dirname, "../../packages/retine/src");
+const examples = path.resolve(__dirname, "src/examples");
+
+/** What the page needs of each pass: its WGSL, its size, what a cell holds. */
+const kernelsOf = (manifest: Manifest) =>
+  manifest.kernels.map(({ wgsl, width, height, output }) => ({
+    output: { t: output.t },
+    wgsl,
+    width,
+    height,
+  }));
 
 /**
  * The playground's compiler. The page posts the text of a program to
@@ -30,12 +43,7 @@ const playground = (): Plugin => ({
         res.setHeader("Content-Type", "application/json");
         try {
           const { js, manifest } = compile(file, { runtime });
-          const kernels = manifest.kernels.map(({ wgsl, width, height }) => ({
-            wgsl,
-            width,
-            height,
-          }));
-          res.end(JSON.stringify({ js, kernels, runtime }));
+          res.end(JSON.stringify({ js, kernels: kernelsOf(manifest), runtime }));
         } catch (error) {
           const message = String((error as Error).message);
           res.end(
@@ -47,8 +55,88 @@ const playground = (): Plugin => ({
   },
 });
 
-export default defineConfig({
-  plugins: [react(), playground()],
+/**
+ * The playground as a static site, where there is no server to compile. The
+ * examples are compiled with the build, into `virtual:compiled`; the language
+ * is a chunk of its own that they import, at `assets/retine.js`. Each example
+ * gets its page, `examples/<name>.html`, which GitHub Pages serves at
+ * `examples/<name>`; the root of the site is left to the documentation.
+ */
+const precompiled = (): Plugin => {
+  let building = false;
+  return {
+    name: "retine-precompiled",
+    configResolved(config) {
+      building = config.command === "build";
+    },
+    buildStart() {
+      if (building) {
+        this.emitFile({
+          type: "chunk",
+          id: path.join(retine, "index.ts"),
+          fileName: "assets/retine.js",
+          preserveSignature: "strict",
+        });
+      }
+    },
+    resolveId(id) {
+      return id === "virtual:compiled" ? "\0virtual:compiled" : undefined;
+    },
+    load(id) {
+      if (id !== "\0virtual:compiled") {
+        return undefined;
+      }
+      // With the dev server, every program is compiled when it is edited.
+      if (!building) {
+        return "export default {};";
+      }
+      const compiled = Object.fromEntries(
+        fs
+          .readdirSync(examples)
+          .filter((file) => file.endsWith(".tsx"))
+          .map((file) => {
+            const { js, manifest } = compile(path.join(examples, file), {
+              runtime: RUNTIME,
+            });
+            const id = file.replace(/\.tsx$/, "");
+            return [id, { js, kernels: kernelsOf(manifest), runtime: RUNTIME }];
+          }),
+      );
+      return `export default ${JSON.stringify(compiled)};`;
+    },
+    writeBundle({ dir }) {
+      const page = path.join(dir!, "index.html");
+      if (!building || !fs.existsSync(page)) {
+        return;
+      }
+      // The names of the examples, as the list in src/lib/examples.ts gives them.
+      const list = fs.readFileSync(
+        path.resolve(__dirname, "src/lib/examples.ts"),
+        "utf8",
+      );
+      const names = [...list.matchAll(/^ {4}name: "([^"]+)",$/gm)].map(
+        ([, name]) => name,
+      );
+      const files = fs.readdirSync(examples).filter((f) => f.endsWith(".tsx"));
+      if (names.length !== files.length) {
+        this.error(
+          `${names.length} names in src/lib/examples.ts for ${files.length} examples`,
+        );
+      }
+      fs.mkdirSync(path.join(dir!, "examples"), { recursive: true });
+      for (const name of ["index", ...names.map(slug)]) {
+        fs.copyFileSync(page, path.join(dir!, "examples", `${name}.html`));
+      }
+      // The root of the site is the documentation's.
+      fs.rmSync(page);
+    },
+  };
+};
+
+export default defineConfig(({ command }) => ({
+  // Where the site is served: GitHub Pages serves it at /<repository>/.
+  base: command === "build" ? (process.env.BASE ?? "/") : "/",
+  plugins: [react(), playground(), precompiled()],
   resolve: {
     alias: {
       "retine/jsx-runtime": path.join(retine, "jsx-runtime.ts"),
@@ -61,4 +149,4 @@ export default defineConfig({
     // What the compiler is handed is not part of the app.
     watch: { ignored: ["**/.retine/**"] },
   },
-});
+}));

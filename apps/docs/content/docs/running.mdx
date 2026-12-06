@@ -29,8 +29,19 @@ The tabs under the picture show what the compiler made of it: the WGSL of each p
 The compiler needs TypeScript's type checker, so it runs in the dev server and not in the page.
 The playground only works with `dev`.
 
-A playground program exports `render(time)`.
-It returns a pass, or `{ image, tiles }` to also see what each tile kept.
+A playground program exports `render(time, mouse, size)`.
+`time` is in seconds. `mouse` is the pointer over the picture: `{ x, y, down }`, in the picture's pixels from the top left.
+`size` is the side of the picture as the page shows it, in device pixels: a program draws at that size for a sharp picture, or smaller when it cannot afford it.
+It returns a pass, or an object of passes to see several pictures side by side, each under its key:
+
+```tsx
+return { "What the pixels render": image, "What each tile kept": tiles };
+```
+
+A pass of colors (`Vec4`) is drawn from the GPU. A pass of elements is read back and drawn as one color per component.
+The page draws the last pass straight from its GPU buffer: nothing is read back.
+
+Each example has a link named after it, to share it: `/examples/hello-world`, `/examples/film-membranes`.
 
 ## The tests
 
@@ -56,7 +67,44 @@ const adapter = await navigator.gpu.requestAdapter();
 configure({ device: await adapter!.requestDevice() });
 ```
 
+## In your app
+
+The bundler plugin compiles programs when your app is built. It works with Vite, Rollup, Rolldown, esbuild, webpack, Rspack and Farm:
+
+```ts
+// vite.config.ts
+import { defineConfig } from "vite";
+import { vite as retine } from "retine/unplugin";
+
+export default defineConfig({ plugins: [retine()] });
+```
+
+A program is one file. The plugin compiles a file when:
+
+- it is named `*.gpu.ts` or `*.gpu.tsx`, or
+- it imports from `retine` and has a `"use gpu"` directive. The import is required: TypeGPU uses the same directive.
+
+The components and closures a program's passes run are declared in that file. Other modules import what it exports, and the plugin leaves them as they are.
+Files in `node_modules` are never compiled. `include` and `exclude` take regular expressions to narrow the search further:
+
+```ts
+retine({ exclude: /\.test\.tsx?$/ });
+```
+
+The plugin runs before the other plugins, while the types are still there: the compiler reads them.
+When a program takes a type from another module, the plugin asks the bundler to watch that module too: its layouts may change with it.
+
+For `p - c` to type-check in your editor, use tsover as your TypeScript:
+
+```json
+{ "devDependencies": { "typescript": "npm:tsover@^5.9.11" } }
+```
+
+If the rest of your app uses React's JSX, start each program with `/** @jsxImportSource retine */`.
+
 ## Compiling a program
+
+The plugin calls the compiler. It can also be called directly:
 
 ```ts
 import { compile } from "retine/compiler";

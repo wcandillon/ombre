@@ -53,19 +53,22 @@ const jump = (grid: Grid<Vec2>, reach: number) =>
     return best;
   });
 
-// The picture: one color per point, darker away from it.
-const show = (grid: Grid<Vec2>) =>
-  compute([N, N], (cell) => {
+// The picture: one color per point, darker away from it. `size` is its side,
+// in pixels: each pixel asks its cell for the nearest point, and measures the
+// distance from where it is.
+const show = (grid: Grid<Vec2>, size: number) =>
+  compute([size, size], (pixel) => {
     "use gpu";
-    const point = grid.at(cell);
-    const far = distance(point, cell + 0.5);
+    const at = ((pixel + 0.5) * N) / size;
+    const point = grid.at(floor(at));
+    const far = distance(point, at);
     const hue = fract(sin(dot(floor(point), vec2(12.9898, 78.233))) * 43758.5453);
     const color = cos((vec3(0, 0.33, 0.67) + hue) * 6.2832) * 0.5 + 0.5;
     const shaded = mix(color, color * 0.35, smoothstep(0, 60, far));
     return vec4(mix(vec3(1), shaded, smoothstep(1.5, 3, far)), 1);
   });
 
-export const render = (time: number) => {
+export const render = (time: number, _mouse?: unknown, size = 256) => {
   const points = Array.from({ length: 24 }, (_, i) => {
     const angle = time * (0.2 + (i % 5) * 0.07) + i * 2.4;
     const orbit = 20 + ((i * 53) % 100);
@@ -77,5 +80,5 @@ export const render = (time: number) => {
   for (let reach = N / 2; reach >= 1; reach /= 2) {
     grid = jump(grid, reach);
   }
-  return show(grid);
+  return show(grid, size);
 };

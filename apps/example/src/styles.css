@@ -1,11 +1,9 @@
-:root {
-  font-family: Inter, system-ui, sans-serif;
-  color: #1f2328;
-  --border: #d0d7de;
-  --muted: #656d76;
-}
+/* A plain page: white, thin #eee lines, small grey labels, black for what is
+   chosen. The style of github.com/wcandillon/wasm2wgsl. */
 
 * {
+  margin: 0;
+  padding: 0;
   box-sizing: border-box;
 }
 
@@ -13,136 +11,270 @@ html,
 body,
 #root {
   height: 100%;
-  margin: 0;
+  overflow: hidden;
+}
+
+body {
+  font-family: system-ui, -apple-system, sans-serif;
+  color: #333;
+  background: #fff;
 }
 
 .app {
   display: flex;
-  flex-direction: column;
   height: 100%;
 }
 
-header {
+/* --- The examples ----------------------------------------------------------- */
+
+aside {
+  width: 180px;
+  flex-shrink: 0;
+  padding: 1.5rem 1rem;
+  border-right: 1px solid #eee;
+  overflow-y: auto;
+}
+
+.brand {
   display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--border);
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 1.5rem;
+  font-size: 0.875rem;
 }
 
-header h1 {
-  margin: 0;
-  font-size: 15px;
+.brand strong {
   font-weight: 600;
+  color: #000;
 }
 
-header select {
-  font: inherit;
-  font-size: 13px;
-  padding: 4px 8px;
+.brand a {
+  font-size: 0.8rem;
+  color: #666;
+  text-decoration: none;
 }
 
-.stats {
-  margin-left: auto;
-  font-size: 12px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
+.brand a:hover {
+  color: #000;
 }
 
-main {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+aside h2,
+.panel > header {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: #999;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+aside h2 {
+  margin-bottom: 1rem;
+}
+
+.examples {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.examples a {
+  padding: 0.4rem 0.5rem;
+  border-radius: 4px;
+  font-size: 0.875rem;
+  color: #333;
+  text-decoration: none;
+}
+
+.examples a:hover {
+  background: #f5f5f5;
+}
+
+.examples a.active {
+  background: #000;
+  color: #fff;
+}
+
+/* --- Panels of code ------------------------------------------------------------ */
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: #fafafa;
+}
+
+.panel > header {
+  flex-shrink: 0;
+  padding: 0.75rem 1rem;
+  background: #fff;
+  border-bottom: 1px solid #eee;
+}
+
+.panel-content {
   flex: 1;
   min-height: 0;
-}
-
-.editor {
-  border-right: 1px solid var(--border);
   overflow: auto;
-  font-size: 13px;
 }
 
-.editor > div {
+/* The golden ratio: the program takes 38.2% of the width, the output 61.8%. */
+.program {
+  flex: 38.2 1 0;
+  border-right: 1px solid #eee;
+}
+
+.program .panel-content > div {
   height: 100%;
 }
 
-.output {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-
-.canvases {
-  display: flex;
-  gap: 16px;
-  padding: 16px;
-  border-bottom: 1px solid var(--border);
-}
-
-figure {
-  margin: 0;
-}
-
-figure:has(canvas[hidden]) {
-  display: none;
-}
-
-canvas {
-  display: block;
-  width: 256px;
-  height: 256px;
-  border: 1px solid var(--border);
-  image-rendering: pixelated;
-}
-
-figcaption {
-  margin-top: 6px;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-nav {
-  display: flex;
-  gap: 4px;
-  padding: 8px 16px 0;
-}
-
-nav button {
-  font: inherit;
-  font-size: 12px;
-  padding: 4px 10px;
-  border: 1px solid var(--border);
-  border-bottom: none;
-  border-radius: 6px 6px 0 0;
-  background: #f6f8fa;
-  cursor: pointer;
-}
-
-nav button.active {
-  background: white;
-  font-weight: 600;
+.program .cm-editor {
+  font-size: 0.75rem;
+  line-height: 1.5;
 }
 
 pre {
-  margin: 0;
-  font-family: "JetBrains Mono", ui-monospace, Menlo, monospace;
-  font-size: 12px;
+  font-family: "SF Mono", "Fira Code", Monaco, Consolas, monospace;
+  font-size: 0.7rem;
   line-height: 1.5;
 }
 
 .code {
+  padding: 0.75rem 1rem;
+  color: #24292e;
+}
+
+/* --- The output ---------------------------------------------------------------- */
+
+.output {
+  flex: 61.8 1 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* The picture takes 61.8% of the output's height; the code of its passes, the rest. */
+.stage {
+  flex: 0 0 61.8%;
+  min-height: 0;
+  display: flex;
+}
+
+.canvases {
   flex: 1;
-  overflow: auto;
-  padding: 12px 16px;
-  border-top: 1px solid var(--border);
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  padding: 1rem;
+  container-type: size;
+}
+
+figure {
+  /* The largest square that fits, above its caption. */
+  --side: min(100cqh - 1.75rem, 100cqw);
+}
+
+/* Two or three pictures side by side share the width. */
+.canvases:has(figure:nth-child(2)) figure {
+  --side: min(100cqh - 1.75rem, (100cqw - 1rem) / 2);
+}
+
+.canvases:has(figure:nth-child(3)) figure {
+  --side: min(100cqh - 1.75rem, (100cqw - 2rem) / 3);
+}
+
+.canvases:has(figure:nth-child(4)) figure {
+  --side: min(100cqh - 1.75rem, (100cqw - 3rem) / 4);
+}
+
+canvas {
+  display: block;
+  width: var(--side);
+  height: var(--side);
+  border-radius: 4px;
+  background: #000;
+  image-rendering: pixelated;
+}
+
+figcaption {
+  margin-top: 0.5rem;
+  font-size: 0.75rem;
+  color: #999;
+}
+
+/* --- What runs ----------------------------------------------------------------- */
+
+.bar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.75rem 1rem;
+  border-top: 1px solid #eee;
+}
+
+.stats {
+  display: flex;
+  gap: 2rem;
+  font-family: monospace;
+  font-size: 0.8rem;
+  color: #666;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabs button {
+  font: inherit;
+  border: none;
+  background: none;
+  cursor: pointer;
 }
 
 .error {
-  padding: 12px 16px;
+  flex-shrink: 0;
+  max-height: 30%;
+  overflow: auto;
+  padding: 0.75rem 1rem;
+  border-top: 1px solid #eee;
   color: #b42318;
   background: #fef3f2;
-  border-bottom: 1px solid var(--border);
   white-space: pre-wrap;
-  max-height: 40%;
-  overflow: auto;
+}
+
+.generated {
+  flex: 1;
+  border-top: 1px solid #eee;
+}
+
+.generated > header {
+  padding: 0 1rem;
+}
+
+.tabs {
+  display: flex;
+  gap: 1.25rem;
+  overflow-x: auto;
+}
+
+.tabs button {
+  flex-shrink: 0;
+  padding: 0.75rem 0;
+  border-bottom: 1px solid transparent;
+  margin-bottom: -1px;
+  color: #999;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-size: 0.7rem;
+  font-weight: 500;
+}
+
+.tabs button:hover {
+  color: #333;
+}
+
+.tabs button.active {
+  color: #000;
+  border-bottom-color: #000;
 }

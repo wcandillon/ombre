@@ -78,39 +78,36 @@ const normalAt = (things: Thing[], p: Vec3) => {
   );
 };
 
-const SIZE = 256;
 // A tile is 8 by 8 pixels: the first pass runs once for 64 of them.
 const TILE = 8;
-// How fast the rays of one tile spread: at a distance t, none is further than
-// t * SPREAD from the ray through the center of the tile.
-const SPREAD = ((TILE / SIZE) * 1.4143) / 1.5;
 const FAR = 40;
 
-const rayThrough = (pixel: Vec2) => {
+// `size` is the side of the picture, in pixels.
+const rayThrough = (pixel: Vec2, size: number) => {
   "use gpu";
-  const uv = (pixel * 2 - SIZE) / SIZE;
+  const uv = (pixel * 2 - size) / size;
   return normalize(vec3(uv.x, -uv.y, -1.5));
 };
 
-const skyAt = (pixel: Vec2) => {
+const skyAt = (pixel: Vec2, size: number) => {
   "use gpu";
-  const v = (pixel.y * 2 - SIZE) / SIZE;
+  const v = (pixel.y * 2 - size) / size;
   return mix(vec3(0.75, 0.85, 1), vec3(0.25, 0.45, 0.85), saturate(0.5 - v * 0.5));
 };
 
 // What a pixel renders when its tile found nothing: no march at all.
 const Sky = () => {
   "use gpu";
-  const { p } = useCompute();
-  return vec4(skyAt(p), 1);
+  const { p, screen } = useCompute();
+  return vec4(skyAt(p, screen.x), 1);
 };
 
 // What a pixel renders otherwise: a march that starts where its tile stopped.
 const March = ({ things, eye, start }: { things: Thing[]; eye: Vec3; start: number }) => {
   "use gpu";
-  const { p } = useCompute();
-  const dir = rayThrough(p);
-  const sky = skyAt(p);
+  const { p, screen } = useCompute();
+  const dir = rayThrough(p, screen.x);
+  const sky = skyAt(p, screen.x);
 
   let t = start;
   let hit = 0;
@@ -151,11 +148,16 @@ const March = ({ things, eye, start }: { things: Thing[]; eye: Vec3; start: numb
 // pixels the rest of the program: where to start from, or just the sky.
 const Tile = ({ tile, things, eye }: { tile: Vec2; things: Thing[]; eye: Vec3 }) => {
   "use gpu";
-  const dir = rayThrough((tile + 0.5) * TILE);
+  // The pass runs once per tile: the picture is TILE times wider.
+  const size = useCompute().screen.x * TILE;
+  const dir = rayThrough((tile + 0.5) * TILE, size);
+  // How fast the rays of one tile spread: at a distance t, none is further
+  // than t * spread from the ray through the center of the tile.
+  const spread = ((TILE / size) * 1.4143) / 1.5;
   let t = 0;
   for (let i = 0; i < 64; i++) {
     const d = nearest(things, eye + dir * t);
-    const radius = t * SPREAD;
+    const radius = t * spread;
     if (d < radius) {
       break;
     }
@@ -167,7 +169,9 @@ const Tile = ({ tile, things, eye }: { tile: Vec2; things: Thing[]; eye: Vec3 })
   return <March things={things} eye={eye} start={t} />;
 };
 
-export const render = (time: number) => {
+// `size` is the side of the picture, in pixels: rounded up to whole tiles.
+export const render = (time: number, _mouse?: unknown, size = 256) => {
+  const tiles = Math.ceil(size / TILE);
   const things: Thing[] = [
     { solid: floor({ y: 0 }), color: vec3(0.85, 0.85, 0.8) },
     {
@@ -185,11 +189,14 @@ export const render = (time: number) => {
   ];
   const eye = vec3(0, 1.6, 5);
   // Pass one, per tile of 8 by 8 pixels.
-  const tiles = compute([32, 32], (tile) => <Tile tile={tile} things={things} eye={eye} />);
+  const cones = compute([tiles, tiles], (tile) => <Tile tile={tile} things={things} eye={eye} />);
   // Pass two, per pixel: render what its tile handed over.
-  const image = compute([SIZE, SIZE], (p) => {
+  const image = compute([tiles * TILE, tiles * TILE], (p) => {
     "use gpu";
-    return tiles.at(p / TILE);
+    return cones.at(p / TILE);
   });
-  return { image, tiles };
+  return {
+    "What the pixels render": image,
+    "Each tile: a march from where its cone stopped, or the sky": cones,
+  };
 };

@@ -92,8 +92,9 @@ export const stride = (layout: Layout) => roundUp(layout.size, layout.align);
 /** One pass, as the compiler hands it to the runtime. */
 export interface Kernel {
   wgsl: string;
-  width: number;
-  height: number;
+  /** The size of its grid, when it is known when compiling. Otherwise the CPU gives it when the pass runs. */
+  width?: number;
+  height?: number;
   /** What one cell of the output holds. The output is binding 0. */
   output: Layout;
   /** The arrays the kernel captured on the CPU: uploaded as they are at dispatch. */

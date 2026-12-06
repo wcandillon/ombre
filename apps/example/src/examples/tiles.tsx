@@ -57,24 +57,29 @@ const Tile = ({ tile, drawings }: { tile: Vec2; drawings: Drawing[] }) => {
 const CYAN = vec4(0, 1, 1, 1);
 const MAGENTA = vec4(1, 0, 1, 1);
 
-export const render = (time: number) => {
+// `size` is the side of the picture, in pixels: the scene is drawn for 256.
+export const render = (time: number, _mouse?: unknown, size = 256) => {
+  const k = size / 256;
   const drawings: Drawing[] = Array.from({ length: 24 }, (_, i) => {
     const angle = time * (0.3 + (i % 5) * 0.1) + i;
     const orbit = 30 + ((i * 37) % 80);
     return {
       shape: circle({
-        c: vec2(128 + orbit * Math.cos(angle), 128 + orbit * Math.sin(angle)),
-        r: 6 + (i % 4) * 3,
+        c: vec2((128 + orbit * Math.cos(angle)) * k, (128 + orbit * Math.sin(angle)) * k),
+        r: (6 + (i % 4) * 3) * k,
       }),
       shade: gradient(i % 2 ? { start: CYAN, end: MAGENTA } : { start: MAGENTA, end: CYAN }),
     };
   });
   // Pass one, per tile: which drawings can touch it?
-  const tiles = compute([16, 16], (tile) => <Tile tile={tile} drawings={drawings} />);
+  const tiles = compute([Math.ceil(size / TILE), Math.ceil(size / TILE)], (tile) => (
+    <Tile tile={tile} drawings={drawings} />
+  ));
   // Pass two, per pixel: render what its tile kept.
-  const image = compute([256, 256], (p) => {
+  const image = compute([size, size], (p) => {
     "use gpu";
     return tiles.at(p / TILE);
   });
-  return { image, tiles };
+  // Two pictures, each under its key.
+  return { "What the pixels render": image, "What each tile kept": tiles };
 };

@@ -4,6 +4,7 @@ import {
   appDescription,
   appName,
   appTagline,
+  basePath,
   playgroundUrl,
 } from "@/lib/shared";
 
@@ -32,7 +33,7 @@ export default function HomePage() {
         </a>
       </div>
       <img
-        src="/images/kinds.png"
+        src={`${basePath}/images/kinds.png`}
         alt="A circle and two boxes, drawn by closures on the GPU"
         width={256}
         height={256}

@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: corepack enable
+      - run: yarn install --immutable
+      - run: yarn lint:ci
+      - run: yarn tsc
+      - run: yarn build
+
+  # The tests run every pass on a GPU, through Dawn: GitHub's macOS runners
+  # have a (virtual) Metal device.
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: corepack enable
+      - run: yarn install --immutable
+      - run: yarn workspace retine test
+      - name: The pictures that differ
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: snapshots
+          path: |
+            packages/retine/**/*.test.png
+            packages/retine/**/*.diff.png
+            packages/retine/.retine/
+          include-hidden-files: true

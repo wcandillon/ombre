@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "build": "vite build",
     "lint": "eslint . --ext .ts,.tsx --max-warnings 0 --cache --fix",
     "lint:ci": "eslint . --ext .ts,.tsx --max-warnings 0 --cache",
     "tsc": "tsc --noEmit && tsc --noEmit -p src/examples"

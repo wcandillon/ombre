@@ -113,10 +113,11 @@ const carry = (ink: Grid<Vec4>, velocity: Grid<Vec2>, jets: Jet[]) =>
     return moved;
   });
 
-const show = (ink: Grid<Vec4>) =>
-  compute([256, 256], (p) => {
+// `size` is the side of the picture, in pixels.
+const show = (ink: Grid<Vec4>, size: number) =>
+  compute([size, size], (p) => {
     "use gpu";
-    const color = sample(ink, ((p + 0.5) * N) / 256).xyz;
+    const color = sample(ink, ((p + 0.5) * N) / size).xyz;
     return vec4(mix(vec3(0.03, 0.04, 0.08), vec3(1), 1 - exp(color * -1.6)), 1);
   });
 
@@ -127,7 +128,7 @@ let ink: Grid<Vec4> | undefined;
 
 const INKS = [vec4(0.9, 0.25, 0.2, 0), vec4(0.2, 0.55, 0.95, 0), vec4(0.95, 0.75, 0.2, 0)];
 
-export const render = (time: number) => {
+export const render = (time: number, _mouse?: unknown, size = 256) => {
   velocity ??= still();
   pressure ??= flat();
   ink ??= clear();
@@ -151,5 +152,5 @@ export const render = (time: number) => {
   }
   velocity = project(velocity, pressure);
   ink = carry(ink, velocity, jets);
-  return show(ink);
+  return show(ink, size);
 };
