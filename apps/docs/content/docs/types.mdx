@@ -59,6 +59,60 @@ const sphere = ({ c, r, material }: Sphere): Solid => (p) => {
 };
 ```
 
+## Pointers
+
+There is no pointer syntax: objects are passed as TypeScript passes them, by reference.
+A function that changes the fields of its parameter changes its caller's object:
+
+```tsx
+interface Random {
+  seed: u32;
+}
+
+const next = (random: Random) => {
+  "use gpu";
+  random.seed = random.seed * 1664525 + 1013904223;
+  return random.seed >> 16;
+};
+
+const random = { seed: u32(1) };
+const a = next(random);
+const b = next(random); // another number: the seed changed
+```
+
+The compiler finds the parameters a function changes, its calls to other functions included.
+Those become WGSL pointers, and the caller passes its variable:
+
+```wgsl
+fn next(_a0: ptr<function, Random>, _ctx: Ctx) -> u32 {
+  (*_a0).seed = (((*_a0).seed * 1664525u) + 1013904223u);
+  return ((*_a0).seed >> 16u);
+}
+
+var random = Random(1u);
+let a = next(&random, _ctx);
+```
+
+A parameter given a new value, `p = p * 2`, is the function's own: as in TypeScript, the caller's does not change.
+What a pass or a closure captured cannot be changed on the GPU: copy it into a variable first.
+
+## Functions as values
+
+WGSL has no function pointers. In Rétine, a value of a function type is a kind and a `switch` on it: a [closure](./closures.mdx).
+A function of the module can be passed where a function type is expected. It is one more kind of that type, which captured nothing:
+
+```tsx
+type Shape = (p: Vec2) => number;
+
+const unit = (p: Vec2) => {
+  "use gpu";
+  return length(p) - 1;
+};
+
+render(unit);                  // a function
+render(circle({ r: 2 }));      // a closure, of the same type
+```
+
 ## Tuples and arrays
 
 A tuple has a length the type knows. It is stored inline, inside the struct, the closure or the pass that holds it, so it costs no buffer of its own:

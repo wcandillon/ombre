@@ -626,6 +626,9 @@ export const compile = (
 
   const gpuFunctions = new Map<ts.Symbol, { name: string; node: FnNode }>();
   const literals = new Map<FnNode, { id: number; captures: string[] }>();
+  /** Functions of the module used as values: each is a closure that captured nothing. */
+  const references = new Map<ts.Identifier, { id: number; kind: number }>();
+  let literalCount = 0;
   const sites = new Map<ts.CallExpression, Site>();
   const gridOf = new Map<ts.Symbol, Site>();
 
@@ -698,7 +701,7 @@ export const compile = (
         }
         return { symbol, name, type: captured };
       });
-      const literal = literals.size + 1;
+      const literal = ++literalCount;
       literals.set(node, {
         id: literal,
         captures: captures.map((capture) => capture.name),
@@ -709,6 +712,50 @@ export const compile = (
     ts.forEachChild(node, collect);
   };
   collect(source);
+
+  // A function of the module used as a value, `scene(unit)`: a closure of the
+  // function type it is used as, one more kind of it, that captured nothing.
+  const reference = (node: ts.Node): void => {
+    if (ts.isIdentifier(node) && reads(node)) {
+      const parent = node.parent;
+      const symbol = resolve(node);
+      const fn = symbol && gpuFunctions.get(symbol);
+      const called = ts.isCallExpression(parent) && parent.expression === node;
+      const tag =
+        (ts.isJsxOpeningElement(parent) ||
+          ts.isJsxSelfClosingElement(parent) ||
+          ts.isJsxClosingElement(parent)) &&
+        parent.tagName === node;
+      if (
+        fn &&
+        !called &&
+        !tag &&
+        !ts.isExportSpecifier(parent) &&
+        !ts.isTypeQueryNode(parent)
+      ) {
+        const type = fromTs(
+          checker.getContextualType(node) ?? checker.getTypeAtLocation(node),
+          node,
+        );
+        if (type.k !== "closure") {
+          return fail(node, "a function used as a value needs a function type");
+        }
+        let kind = type.kinds.find((each) => each.node === fn.node);
+        if (!kind) {
+          kind = {
+            id: type.kinds.length + 1,
+            literal: ++literalCount,
+            node: fn.node,
+            captures: [],
+          };
+          type.kinds.push(kind);
+        }
+        references.set(node, { id: kind.literal, kind: kind.id });
+      }
+    }
+    ts.forEachChild(node, reference);
+  };
+  reference(source);
 
   // --- Declarations -----------------------------------------------------------
 
@@ -1140,6 +1187,9 @@ export const compile = (
     if (ts.isObjectLiteralExpression(node)) {
       return objectLiteral(cx, node);
     }
+    if (ts.isArrayLiteralExpression(node)) {
+      return tupleLiteral(cx, node);
+    }
     if (ts.isPropertyAccessExpression(node)) {
       if (
         node.expression.getText(source) === "Math" &&
@@ -1256,6 +1306,35 @@ export const compile = (
     return { code: result, type: yes.type };
   };
 
+  /** `[a, b]` where TypeScript sees a tuple: a WGSL array. */
+  const tupleLiteral = (cx: Cx, node: ts.ArrayLiteralExpression): Value => {
+    const contextual = checker.getContextualType(node);
+    const type = fromTs(
+      checker.getNonNullableType(contextual ?? checker.getTypeAtLocation(node)),
+      node,
+    );
+    if (type.k !== "array") {
+      return fail(
+        node,
+        "an array made on the GPU is a tuple: give it a tuple type, such as [number, number]",
+      );
+    }
+    const items = node.elements.map((item) => {
+      if (ts.isSpreadElement(item)) {
+        return fail(item, "a tuple on the GPU lists its items");
+      }
+      const v = coerce(item, expr(cx, item), type.elem);
+      if (typeKey(v.type) !== typeKey(type.elem)) {
+        return fail(
+          item,
+          `an item of ${typeKey(type)} is not a ${typeKey(v.type)}`,
+        );
+      }
+      return v.code;
+    });
+    return { code: `${typeName(cx.m, type)}(${items.join(", ")})`, type };
+  };
+
   /** `{ dist, color: c }`: a struct, of the type TypeScript gives the object. */
   const objectLiteral = (cx: Cx, node: ts.ObjectLiteralExpression): Value => {
     const contextual = checker.getContextualType(node);
@@ -1308,6 +1387,18 @@ export const compile = (
     const known = symbol && cx.scope.get(symbol);
     if (known) {
       return known;
+    }
+    const referenced = references.get(node);
+    if (referenced) {
+      // A function as a value: its kind, and no captures.
+      const type = fromTs(
+        checker.getContextualType(node) ?? checker.getTypeAtLocation(node),
+        node,
+      );
+      const value = cx.m.fresh("_fn");
+      emit(cx, `var ${value}: ${typeName(cx.m, type)};`);
+      emit(cx, `${value}.kind = ${referenced.kind}u;`);
+      return { code: value, type };
     }
     // A constant of the module is pasted in: it is known when compiling.
     const decl = symbol?.valueDeclaration;
@@ -1418,7 +1509,7 @@ export const compile = (
           param?.type && integerOf(checker.getTypeFromTypeNode(param.type));
         return declared ? coerce(node.arguments[i], arg, declared) : arg;
       });
-      return callFunction(cx, fn, args);
+      return callFunction(cx, fn, args, node);
     }
     const target = expr(cx, callee);
     if (target.type.k === "closure") {
@@ -1433,11 +1524,155 @@ export const compile = (
     return fail(node, "this cannot be called on the GPU");
   };
 
+  // --- What a function changes -------------------------------------------------
+  //
+  // In TypeScript, an object is passed by reference: a function that writes
+  // `state.seed = ...` changes its caller's object. In WGSL, a struct is passed
+  // by value. So a parameter whose fields a function changes becomes a pointer,
+  // `ptr<function, T>`, and the caller passes `&` its variable. A `const` whose
+  // fields change is a `var`.
+
+  interface Writes {
+    /** Variables whose fields, items or components are changed: `s.x = 1`, `t[i] += 1`. */
+    inside: Set<ts.Symbol>;
+    /** Variables that are given a new value: `p = q`. */
+    whole: Set<ts.Symbol>;
+  }
+
+  /** The variable a place starts from: `a` in `a.b[i].c`, and whether it is a part of it. */
+  const placeOf = (node: ts.Expression): [ts.Symbol | undefined, boolean] => {
+    let e = node;
+    let part = false;
+    for (;;) {
+      if (ts.isParenthesizedExpression(e) || ts.isNonNullExpression(e)) {
+        e = e.expression;
+      } else if (
+        ts.isPropertyAccessExpression(e) ||
+        ts.isElementAccessExpression(e)
+      ) {
+        e = e.expression;
+        part = true;
+      } else {
+        break;
+      }
+    }
+    return [ts.isIdentifier(e) ? resolve(e) : undefined, part];
+  };
+
+  const writesSeen = new Map<FnNode, Writes>();
+
+  /** What `fn` changes, its calls to other functions included. */
+  const writesOf = (fn: FnNode): Writes => {
+    const known = writesSeen.get(fn);
+    if (known) {
+      return known;
+    }
+    const writes: Writes = { inside: new Set(), whole: new Set() };
+    // A function that calls itself sees what is found so far.
+    writesSeen.set(fn, writes);
+    const write = (target: ts.Expression) => {
+      const [symbol, part] = placeOf(target);
+      if (symbol) {
+        (part ? writes.inside : writes.whole).add(symbol);
+      }
+    };
+    const visit = (node: ts.Node): void => {
+      if (node !== fn && isFn(node)) {
+        return;
+      }
+      if (
+        ts.isBinaryExpression(node) &&
+        ASSIGN[node.operatorToken.kind] !== undefined
+      ) {
+        write(node.left);
+      } else if (
+        (ts.isPrefixUnaryExpression(node) ||
+          ts.isPostfixUnaryExpression(node)) &&
+        (node.operator === ts.SyntaxKind.PlusPlusToken ||
+          node.operator === ts.SyntaxKind.MinusMinusToken)
+      ) {
+        write(node.operand);
+      } else if (ts.isCallExpression(node)) {
+        // Passing a variable to a parameter that is changed changes it.
+        const symbol = resolve(node.expression);
+        const callee = symbol && gpuFunctions.get(symbol);
+        if (callee) {
+          node.arguments.forEach((arg, i) => {
+            if (changes(callee.node, i)) {
+              const [root] = placeOf(arg);
+              if (root) {
+                writes.inside.add(root);
+              }
+            }
+          });
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(fn);
+    return writes;
+  };
+
+  /** The symbol of a parameter that is one name. */
+  const paramSymbol = (param: ts.ParameterDeclaration | undefined) =>
+    param && ts.isIdentifier(param.name)
+      ? checker.getSymbolAtLocation(param.name)
+      : undefined;
+
+  /** Whether `fn` changes the fields of its parameter `i`, for its caller to see. */
+  const changes = (fn: FnNode, i: number) => {
+    const symbol = paramSymbol(fn.parameters[i]);
+    return !!symbol && writesOf(fn).inside.has(symbol);
+  };
+
+  /** Whether a variable is changed in the function that declares it. */
+  const changed = (declaration: ts.VariableDeclaration) => {
+    const fn = enclosingFn(declaration);
+    const symbol = ts.isIdentifier(declaration.name)
+      ? checker.getSymbolAtLocation(declaration.name)
+      : undefined;
+    if (!fn || !symbol) {
+      return false;
+    }
+    const writes = writesOf(fn);
+    return writes.inside.has(symbol) || writes.whole.has(symbol);
+  };
+
+  /** What a pass or a closure captured, and the arrays it reads: none can be written on the GPU. */
+  const readOnly = (cx: Cx, code: string) => {
+    const root = /^[A-Za-z_][A-Za-z0-9_]*/.exec(code)?.[0] ?? "";
+    return root === "_values" || root === "_env" || cx.m.buffers.has(root);
+  };
+
+  /** The pointer to pass for a value whose fields a function changes. */
+  const pointerTo = (cx: Cx, at: ts.Node, value: Value): string => {
+    const pointer = /^\(\*(_a\d+)\)$/.exec(value.code);
+    if (pointer) {
+      return pointer[1];
+    }
+    if (readOnly(cx, value.code)) {
+      return fail(
+        at,
+        "what a pass or a closure captured cannot be changed on the GPU: copy it into a variable first",
+      );
+    }
+    const place =
+      /^(\(\*_a\d+\)|[A-Za-z_][A-Za-z0-9_]*)(\.[A-Za-z_][A-Za-z0-9_]*|\[[^[\]]+\])*$/;
+    if (place.test(value.code)) {
+      return `&${value.code}`;
+    }
+    // A new value, such as what a call returns: changed, then dropped.
+    const temp = cx.m.fresh("_ref");
+    emit(cx, `var ${temp} = ${value.code};`);
+    return `&${temp}`;
+  };
+
   /** Compiles a function for the arguments it is called with, once. */
   const callFunction = (
     cx: Cx,
     fn: { name: string; node: FnNode },
     args: Value[],
+    at: ts.CallExpression,
   ): Value => {
     const key = `${fn.name}(${args.map((arg) => typeKey(arg.type)).join(",")})`;
     let compiled = cx.m.functions.get(key);
@@ -1446,20 +1681,31 @@ export const compile = (
       const scope = new Scope();
       const params: string[] = [];
       fn.node.parameters.forEach((param, i) => {
-        if (stored(args[i].type)) {
-          params.push(`_a${i}: ${typeName(cx.m, args[i].type)}`);
+        const type = args[i].type;
+        const pointer = stored(type) && changes(fn.node, i);
+        if (stored(type)) {
+          const t = typeName(cx.m, type);
+          params.push(`_a${i}: ${pointer ? `ptr<function, ${t}>` : t}`);
         }
-        bind(scope, param.name, {
-          code: stored(args[i].type) ? `_a${i}` : "",
-          type: args[i].type,
-        });
+        let code = "";
+        if (stored(type)) {
+          code = pointer ? `(*_a${i})` : `_a${i}`;
+        }
+        bind(scope, param.name, { code, type });
       });
       compiled = { name, returns: body(cx.m, name, fn.node, scope, params) };
       cx.m.functions.set(key, compiled);
     }
-    const passed = args
-      .filter((arg) => stored(arg.type))
-      .map((arg) => arg.code);
+    const passed = args.flatMap((arg, i) => {
+      if (!stored(arg.type)) {
+        return [];
+      }
+      return [
+        changes(fn.node, i)
+          ? pointerTo(cx, at.arguments[i] ?? at, arg)
+          : arg.code,
+      ];
+    });
     return {
       code: `${compiled.name}(${[...passed, "_ctx"].join(", ")})`,
       type: compiled.returns,
@@ -1480,6 +1726,14 @@ export const compile = (
       const returns = typeName(cx.m, t.returns);
       const cases = t.kinds.map((kind) => {
         const name = `${t.name}_${kind.id}_call`;
+        kind.node.parameters.forEach((_, i) => {
+          if (changes(kind.node, i)) {
+            fail(
+              kind.node.parameters[i],
+              "a closure cannot change what it is passed: return a new value",
+            );
+          }
+        });
         const scope = new Scope();
         for (const capture of kind.captures) {
           scope.set(capture.symbol, {
@@ -1781,6 +2035,12 @@ export const compile = (
     if (ts.isBinaryExpression(node) && ASSIGN[node.operatorToken.kind]) {
       const op = ASSIGN[node.operatorToken.kind]!;
       const target = expr(cx, node.left);
+      if (readOnly(cx, target.code)) {
+        return fail(
+          node,
+          "what a pass or a closure captured cannot be changed on the GPU: copy it into a variable first",
+        );
+      }
       // A shift is by a u32; anything else is of the type of the target.
       let to = isVec(target.type) ? F32 : target.type;
       if (op === "<<=" || op === ">>=") {
@@ -1882,9 +2142,12 @@ export const compile = (
         // A value that is already a name (or takes no room) is used as it is.
         const named =
           !stored(value.type) || /^_?[A-Za-z][A-Za-z0-9_]*$/.test(value.code);
-        if (ts.isIdentifier(declaration.name) && !(isConst && named)) {
+        // A `const` whose fields change is a `var`: TypeScript lets an object
+        // declared with `const` change.
+        const fixed = isConst && !changed(declaration);
+        if (ts.isIdentifier(declaration.name) && !(fixed && named)) {
           const name = wgslName(declaration.name.text);
-          emit(cx, `${isConst ? "let" : "var"} ${name} = ${value.code};`);
+          emit(cx, `${fixed ? "let" : "var"} ${name} = ${value.code};`);
           cx.scope.set(checker.getSymbolAtLocation(declaration.name)!, {
             code: name,
             type: value.type,
@@ -2097,6 +2360,23 @@ export const compile = (
       indent: "  ",
       fn: {},
     };
+    // A parameter is a value in WGSL. One the function changes, and that is
+    // not a pointer, is copied into a variable first.
+    const writes = writesOf(fn);
+    for (const param of fn.parameters) {
+      const symbol = paramSymbol(param);
+      const value = symbol && scope.get(symbol);
+      if (
+        value &&
+        stored(value.type) &&
+        !value.code.startsWith("(*") &&
+        (writes.inside.has(symbol) || writes.whole.has(symbol))
+      ) {
+        const copy = cx.m.fresh(`_${(param.name as ts.Identifier).text}`);
+        emit(cx, `var ${copy} = ${value.code};`);
+        cx.scope.set(symbol, { ...value, code: copy });
+      }
+    }
     // A function declared to return a u32 or an i32 returns one.
     const integer = fn.type && integerOf(checker.getTypeFromTypeNode(fn.type));
     if (integer) {
@@ -2291,6 +2571,15 @@ export const compile = (
             f.createNumericLiteral(site.id),
             captures,
             ts.visitNode(site.size, visit) as ts.Expression,
+          ]);
+        }
+        const referenced = ts.isIdentifier(node)
+          ? references.get(node)
+          : undefined;
+        if (referenced) {
+          return runtimeCall("closure", [
+            f.createNumericLiteral(referenced.id),
+            record([]),
           ]);
         }
         if (isFn(node)) {
