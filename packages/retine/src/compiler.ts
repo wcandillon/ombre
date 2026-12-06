@@ -34,7 +34,9 @@ type FnNode = ts.ArrowFunction | ts.FunctionExpression | ts.FunctionDeclaration;
 // --- The types of values on the GPU ------------------------------------------
 
 type GType =
-  | { k: "f32" | "u32" | "bool" | "vec2f" | "vec3f" | "vec4f" | "void" }
+  | {
+      k: "f32" | "u32" | "i32" | "bool" | "vec2f" | "vec3f" | "vec4f" | "void";
+    }
   | StructType
   | ClosureType
   | ElementType
@@ -113,6 +115,8 @@ interface GridType {
 }
 
 const F32: GType = { k: "f32" };
+const U32: GType = { k: "u32" };
+const I32: GType = { k: "i32" };
 const BOOL: GType = { k: "bool" };
 const VEC2: GType = { k: "vec2f" };
 const VEC3: GType = { k: "vec3f" };
@@ -165,6 +169,7 @@ const layoutOf = (t: GType): Layout => {
   switch (t.k) {
     case "f32":
     case "u32":
+    case "i32":
     case "vec2f":
     case "vec3f":
     case "vec4f":
@@ -241,6 +246,8 @@ interface Value {
   /** The WGSL expression. Empty when the value takes no room (a whole array). */
   code: string;
   type: GType;
+  /** For a number written in the program: its value, so it can become an integer. */
+  literal?: number;
 }
 
 class Scope {
@@ -387,7 +394,11 @@ export const compile = (
   // --- Reading the program ----------------------------------------------------
 
   const resolve = (node: ts.Node): ts.Symbol | undefined => {
-    const symbol = checker.getSymbolAtLocation(node);
+    // In `{ material }`, the name reads the variable, not the property.
+    const symbol =
+      node.parent && ts.isShorthandPropertyAssignment(node.parent)
+        ? checker.getShorthandAssignmentValueSymbol(node.parent)
+        : checker.getSymbolAtLocation(node);
     return symbol && symbol.flags & ts.SymbolFlags.Alias
       ? checker.getAliasedSymbol(symbol)
       : symbol;
@@ -453,7 +464,20 @@ export const compile = (
   const identifier = (text: string, fallback: string) =>
     /^[A-Za-z][A-Za-z0-9]*$/.test(text) ? text : fallback;
 
+  /** `u32` or `i32`, when `type` is one of the language's integer types. */
+  const integerOf = (type: ts.Type): GType | undefined => {
+    const alias = type.aliasSymbol;
+    if (alias && ours(alias.declarations?.[0])) {
+      return { u32: U32, i32: I32 }[alias.name];
+    }
+    return undefined;
+  };
+
   const fromTs = (type: ts.Type, at: ts.Node): GType => {
+    const integer = integerOf(type);
+    if (integer) {
+      return integer;
+    }
     if (type.flags & ts.TypeFlags.NumberLike) {
       return F32;
     }
@@ -707,6 +731,7 @@ export const compile = (
     switch (t.k) {
       case "f32":
       case "u32":
+      case "i32":
       case "bool":
       case "vec2f":
       case "vec3f":
@@ -783,6 +808,47 @@ export const compile = (
     Number.isInteger(value) ? `${value}.0` : `${value}`;
   const isVec = (t: GType) =>
     t.k === "vec2f" || t.k === "vec3f" || t.k === "vec4f";
+  const isInt = (t: GType) => t.k === "u32" || t.k === "i32";
+
+  /**
+   * `value` as a `to`. Only a number written in the program changes type: `1`
+   * is `1u` next to a u32. Anything else is converted by the program itself,
+   * with `u32()`, `i32()` or `f32()`.
+   */
+  const coerce = (at: ts.Node, value: Value, to: GType): Value => {
+    if (typeKey(value.type) === typeKey(to)) {
+      return value;
+    }
+    const n = value.literal;
+    if (n !== undefined && isInt(to) && Number.isInteger(n)) {
+      if (to.k === "u32" && n < 0) {
+        return fail(at, `${n} is not a u32`);
+      }
+      return {
+        code: `${n}${to.k === "u32" ? "u" : "i"}`,
+        type: to,
+        literal: n,
+      };
+    }
+    if (isInt(value.type) || isInt(to)) {
+      return fail(
+        at,
+        `a ${typeKey(value.type)} where a ${typeKey(to)} is expected: convert it with ${to.k === "f32" || isInt(to) ? to.k : "f32"}()`,
+      );
+    }
+    return value;
+  };
+
+  /** Two operands of one type: a number written in the program takes the other's. */
+  const unify = (at: ts.Node, left: Value, right: Value): [Value, Value] => {
+    if (isInt(left.type) && !isInt(right.type)) {
+      return [left, coerce(at, right, left.type)];
+    }
+    if (isInt(right.type) && !isInt(left.type)) {
+      return [coerce(at, left, right.type), right];
+    }
+    return [left, right];
+  };
   let elementCount = 0;
 
   /** Gives the names of a pattern (`x`, or `{ a, b }`) the parts of a value. */
@@ -863,6 +929,16 @@ export const compile = (
     left: Value,
     right: Value,
   ): Value => {
+    [left, right] = unify(at, left, right);
+    if (isInt(left.type) || isInt(right.type)) {
+      if (typeKey(left.type) !== typeKey(right.type)) {
+        return fail(
+          at,
+          `cannot apply ${op} to ${typeKey(left.type)} and ${typeKey(right.type)}: convert one with u32(), i32() or f32()`,
+        );
+      }
+      return { code: `(${left.code} ${op} ${right.code})`, type: left.type };
+    }
     const vector = [left.type, right.type].find(isVec);
     const type = vector ?? F32;
     const fits = (t: GType) => t.k === "f32" || typeKey(t) === typeKey(type);
@@ -876,7 +952,10 @@ export const compile = (
   };
 
   const BINARY: Partial<
-    Record<ts.SyntaxKind, [string, "arithmetic" | "compare" | "logic"]>
+    Record<
+      ts.SyntaxKind,
+      [string, "arithmetic" | "compare" | "logic" | "bitwise"]
+    >
   > = {
     [ts.SyntaxKind.PlusToken]: ["+", "arithmetic"],
     [ts.SyntaxKind.MinusToken]: ["-", "arithmetic"],
@@ -891,6 +970,46 @@ export const compile = (
     [ts.SyntaxKind.ExclamationEqualsEqualsToken]: ["!=", "compare"],
     [ts.SyntaxKind.AmpersandAmpersandToken]: ["&&", "logic"],
     [ts.SyntaxKind.BarBarToken]: ["||", "logic"],
+    [ts.SyntaxKind.AmpersandToken]: ["&", "bitwise"],
+    [ts.SyntaxKind.BarToken]: ["|", "bitwise"],
+    [ts.SyntaxKind.CaretToken]: ["^", "bitwise"],
+    [ts.SyntaxKind.LessThanLessThanToken]: ["<<", "bitwise"],
+    [ts.SyntaxKind.GreaterThanGreaterThanToken]: [">>", "bitwise"],
+    [ts.SyntaxKind.GreaterThanGreaterThanGreaterThanToken]: [">>>", "bitwise"],
+  };
+
+  /** `&`, `|`, `^` and the shifts: on integers only. A shift is by a u32. */
+  const bitwise = (
+    at: ts.Node,
+    op: string,
+    left: Value,
+    right: Value,
+  ): Value => {
+    if (op === "<<" || op === ">>" || op === ">>>") {
+      if (!isInt(left.type)) {
+        return fail(at, `${op} shifts a u32 or an i32`);
+      }
+      const by = coerce(at, right, U32);
+      if (op === ">>>" && left.type.k !== "u32") {
+        // A logical shift of an i32: its bits, shifted as a u32.
+        return {
+          code: `i32(u32(${left.code}) >> ${by.code})`,
+          type: left.type,
+        };
+      }
+      return {
+        code: `(${left.code} ${op === ">>>" ? ">>" : op} ${by.code})`,
+        type: left.type,
+      };
+    }
+    [left, right] = unify(at, left, right);
+    if (!isInt(left.type) || typeKey(left.type) !== typeKey(right.type)) {
+      return fail(
+        at,
+        `${op} works on two u32 or two i32, not ${typeKey(left.type)} and ${typeKey(right.type)}`,
+      );
+    }
+    return { code: `(${left.code} ${op} ${right.code})`, type: left.type };
   };
 
   const ASSIGN: Partial<Record<ts.SyntaxKind, string>> = {
@@ -900,6 +1019,11 @@ export const compile = (
     [ts.SyntaxKind.AsteriskEqualsToken]: "*=",
     [ts.SyntaxKind.SlashEqualsToken]: "/=",
     [ts.SyntaxKind.PercentEqualsToken]: "%=",
+    [ts.SyntaxKind.AmpersandEqualsToken]: "&=",
+    [ts.SyntaxKind.BarEqualsToken]: "|=",
+    [ts.SyntaxKind.CaretEqualsToken]: "^=",
+    [ts.SyntaxKind.LessThanLessThanEqualsToken]: "<<=",
+    [ts.SyntaxKind.GreaterThanGreaterThanEqualsToken]: ">>=",
   };
 
   /** The functions of the language that are WGSL's, and the type of what they return. */
@@ -948,7 +1072,8 @@ export const compile = (
       return expr(cx, node.expression);
     }
     if (ts.isNumericLiteral(node)) {
-      return { code: number(Number(node.text)), type: F32 };
+      const n = Number(node.text);
+      return { code: number(n), type: F32, literal: n };
     }
     if (
       node.kind === ts.SyntaxKind.TrueKeyword ||
@@ -959,7 +1084,17 @@ export const compile = (
     if (ts.isPrefixUnaryExpression(node)) {
       const operand = expr(cx, node.operand);
       if (node.operator === ts.SyntaxKind.MinusToken) {
-        return { code: `(-${operand.code})`, type: operand.type };
+        return {
+          code: `(-${operand.code})`,
+          type: operand.type,
+          literal: operand.literal === undefined ? undefined : -operand.literal,
+        };
+      }
+      if (node.operator === ts.SyntaxKind.TildeToken) {
+        if (!isInt(operand.type)) {
+          return fail(node, "~ works on a u32 or an i32");
+        }
+        return { code: `(~${operand.code})`, type: operand.type };
       }
       if (node.operator === ts.SyntaxKind.ExclamationToken) {
         return { code: `(!${operand.code})`, type: BOOL };
@@ -975,18 +1110,35 @@ export const compile = (
       }
       const [op, kind] = binary;
       const left = expr(cx, node.left);
+      if (kind === "logic") {
+        // The right side is computed only when it decides.
+        const [right, before] = apart(cx, node.right);
+        if (before.length === 0) {
+          return { code: `(${left.code} ${op} ${right.code})`, type: BOOL };
+        }
+        const result = cx.m.fresh("_b");
+        emit(cx, `var ${result} = ${left.code};`);
+        emit(cx, `if (${op === "&&" ? "" : "!"}${result}) {`);
+        cx.out.push(...before);
+        emit(cx, `  ${result} = ${right.code};`);
+        emit(cx, "}");
+        return { code: result, type: BOOL };
+      }
       const right = expr(cx, node.right);
-      return kind === "arithmetic"
-        ? arithmetic(node, op, left, right)
-        : { code: `(${left.code} ${op} ${right.code})`, type: BOOL };
+      if (kind === "arithmetic") {
+        return arithmetic(node, op, left, right);
+      }
+      if (kind === "bitwise") {
+        return bitwise(node, op, left, right);
+      }
+      const [a, b] = unify(node, left, right);
+      return { code: `(${a.code} ${op} ${b.code})`, type: BOOL };
     }
     if (ts.isConditionalExpression(node)) {
-      // Both sides are computed: WGSL has no lazy choice between values.
-      const [yes, no] = [expr(cx, node.whenTrue), expr(cx, node.whenFalse)];
-      return {
-        code: `select(${no.code}, ${yes.code}, ${expr(cx, node.condition).code})`,
-        type: isVec(no.type) ? no.type : yes.type,
-      };
+      return conditional(cx, node);
+    }
+    if (ts.isObjectLiteralExpression(node)) {
+      return objectLiteral(cx, node);
     }
     if (ts.isPropertyAccessExpression(node)) {
       if (
@@ -1009,18 +1161,146 @@ export const compile = (
     return fail(node, "this expression is not supported on the GPU");
   };
 
-  /** `t[i]` on a tuple. A whole number known when compiling is pasted in. */
+  /**
+   * `a[i]` on a tuple or an array. A whole number known when compiling is
+   * pasted in; an f32 index is converted, an integer one is used as it is.
+   */
   const indexed = (cx: Cx, node: ts.ElementAccessExpression): Value => {
-    const tuple = expr(cx, node.expression);
-    if (tuple.type.k !== "array") {
-      return fail(node, `cannot index a ${typeKey(tuple.type)}`);
-    }
+    const target = expr(cx, node.expression);
     const known = knownNumber(node.argumentExpression);
-    const index =
-      known !== undefined && Number.isInteger(known) && known >= 0
-        ? `${known}`
-        : `u32(${expr(cx, node.argumentExpression).code})`;
-    return { code: `${tuple.code}[${index}]`, type: tuple.type.elem };
+    let index: string;
+    if (known !== undefined && Number.isInteger(known) && known >= 0) {
+      index = `${known}u`;
+    } else {
+      const i = expr(cx, node.argumentExpression);
+      index = isInt(i.type) ? i.code : `u32(${i.code})`;
+    }
+    const t = target.type;
+    if (t.k === "array") {
+      return { code: `${target.code}[${index}]`, type: t.elem };
+    }
+    if (t.k === "list") {
+      cx.m.buffers.set(t.base, t.elem);
+      // A view holds indices into the buffer of the whole array.
+      const at = t.view ? `${target.code}.items[${index}]` : index;
+      return { code: `${t.base}[${at}]`, type: t.elem };
+    }
+    return fail(node, `cannot index a ${typeKey(t)}`);
+  };
+
+  /**
+   * Compiles `node` on its own: what it needs computed first (a loop, a read
+   * of a grid...) is kept apart, one level deeper, to go where it is needed.
+   */
+  const apart = (cx: Cx, node: ts.Expression): [Value, string[]] => {
+    const sub: Cx = { ...cx, out: [], indent: `${cx.indent}  ` };
+    return [expr(sub, node), sub.out];
+  };
+
+  /** Whether computing `value` calls a function of the program. */
+  const calls = (cx: Cx, value: Value) =>
+    value.code.includes("call_") ||
+    [...cx.m.functions.values()].some(({ name }) =>
+      value.code.includes(`${name}(`),
+    );
+
+  /**
+   * `c ? a : b`. Only the side that is chosen is computed. Two plain values
+   * become a `select`, which does not branch.
+   */
+  const conditional = (cx: Cx, node: ts.ConditionalExpression): Value => {
+    const condition = expr(cx, node.condition);
+    let [yes, yesFirst] = apart(cx, node.whenTrue);
+    let [no, noFirst] = apart(cx, node.whenFalse);
+    [yes, no] = unify(node, yes, no);
+    // A number next to a vector is that vector, filled with it.
+    if (isVec(yes.type) && no.type.k === "f32") {
+      no = { code: `${yes.type.k}(${no.code})`, type: yes.type };
+    } else if (isVec(no.type) && yes.type.k === "f32") {
+      yes = { code: `${no.type.k}(${yes.code})`, type: no.type };
+    }
+    if (typeKey(yes.type) !== typeKey(no.type)) {
+      return fail(
+        node,
+        `the two sides are a ${typeKey(yes.type)} and a ${typeKey(no.type)}`,
+      );
+    }
+    // `select` takes numbers, vectors and booleans: a struct is chosen with `if`.
+    const plain =
+      (yes.type.k === "f32" ||
+        yes.type.k === "bool" ||
+        isInt(yes.type) ||
+        isVec(yes.type)) &&
+      yesFirst.length === 0 &&
+      noFirst.length === 0 &&
+      !calls(cx, yes) &&
+      !calls(cx, no);
+    if (plain) {
+      return {
+        code: `select(${no.code}, ${yes.code}, ${condition.code})`,
+        type: yes.type,
+      };
+    }
+    if (!stored(yes.type)) {
+      return fail(node, `cannot choose between two ${typeKey(yes.type)}`);
+    }
+    const result = cx.m.fresh("_c");
+    emit(cx, `var ${result}: ${typeName(cx.m, yes.type)};`);
+    emit(cx, `if (${condition.code}) {`);
+    cx.out.push(...yesFirst);
+    emit(cx, `  ${result} = ${yes.code};`);
+    emit(cx, "} else {");
+    cx.out.push(...noFirst);
+    emit(cx, `  ${result} = ${no.code};`);
+    emit(cx, "}");
+    return { code: result, type: yes.type };
+  };
+
+  /** `{ dist, color: c }`: a struct, of the type TypeScript gives the object. */
+  const objectLiteral = (cx: Cx, node: ts.ObjectLiteralExpression): Value => {
+    const contextual = checker.getContextualType(node);
+    const type = fromTs(
+      checker.getNonNullableType(contextual ?? checker.getTypeAtLocation(node)),
+      node,
+    );
+    if (type.k !== "struct") {
+      return fail(node, `an object here is a ${typeKey(type)}, not a struct`);
+    }
+    const given = new Map<string, ts.Expression>();
+    for (const prop of node.properties) {
+      if (
+        ts.isPropertyAssignment(prop) &&
+        !ts.isComputedPropertyName(prop.name)
+      ) {
+        given.set(prop.name.text, prop.initializer);
+      } else if (ts.isShorthandPropertyAssignment(prop)) {
+        given.set(prop.name.text, prop.name);
+      } else {
+        return fail(prop, "an object on the GPU lists its fields by name");
+      }
+    }
+    const parts: string[] = [];
+    for (const field of type.fields) {
+      const value = given.get(field.name);
+      if (!value) {
+        return fail(node, `${type.name} needs a value for ${field.name}`);
+      }
+      if (!stored(field.type)) {
+        return fail(
+          value,
+          `an object made on the GPU cannot hold a ${typeKey(field.type)}`,
+        );
+      }
+      const v = coerce(value, expr(cx, value), field.type);
+      if (typeKey(v.type) !== typeKey(field.type)) {
+        return fail(
+          value,
+          `${field.name} is a ${typeKey(field.type)}, not a ${typeKey(v.type)}`,
+        );
+      }
+      parts.push(v.code);
+    }
+    return { code: `${typeName(cx.m, type)}(${parts.join(", ")})`, type };
   };
 
   const variable = (cx: Cx, node: ts.Identifier): Value => {
@@ -1050,6 +1330,12 @@ export const compile = (
       if (target.type.k === "list" && callee.name.text === "filter") {
         return filter(cx, node, target);
       }
+      if (
+        (target.type.k === "list" || target.type.k === "array") &&
+        ["some", "every", "findIndex", "reduce"].includes(callee.name.text)
+      ) {
+        return search(cx, node, target, callee.name.text);
+      }
       if (target.type.k === "grid" && callee.name.text === "at") {
         const grid = target.type;
         const cell = cx.m.fresh("_cell");
@@ -1069,13 +1355,40 @@ export const compile = (
     if (name === "useCompute") {
       return { code: "_ctx", type: CTX };
     }
-    const args = node.arguments.map((arg) => expr(cx, arg));
+    let args = node.arguments.map((arg) => expr(cx, arg));
+    const converted = { u32: U32, i32: I32, f32: F32 }[name ?? ""];
+    if (name && converted) {
+      const [x] = args;
+      if (!x || !(x.type.k === "f32" || isInt(x.type))) {
+        return fail(node, `${name}() converts a number`);
+      }
+      if (typeKey(x.type) === typeKey(converted)) {
+        return x;
+      }
+      if (
+        x.literal !== undefined &&
+        Number.isInteger(x.literal) &&
+        isInt(converted)
+      ) {
+        return coerce(node, x, converted);
+      }
+      return { code: `${name}(${x.code})`, type: converted };
+    }
+    const integer = args.find((arg) => isInt(arg.type))?.type;
+    if (integer && name && (STD[name] || name === "mod")) {
+      // `max(i, 0)` on a u32 is `max(i, 0u)`.
+      args = args.map((arg, i) => coerce(node.arguments[i], arg, integer));
+    }
     const constructed = { vec2: VEC2, vec3: VEC3, vec4: VEC4 }[name ?? ""];
     if (name && constructed) {
       return {
         code: `${name}f(${args.map((arg) => arg.code).join(", ")})`,
         type: constructed,
       };
+    }
+    if (name === "mod" && integer) {
+      const [x, y] = args;
+      return { code: `(${x.code} % ${y.code})`, type: x.type };
     }
     if (name === "mod") {
       // GLSL's: the result has the sign of the divisor.
@@ -1098,10 +1411,23 @@ export const compile = (
     const symbol = resolve(callee);
     const fn = symbol && gpuFunctions.get(symbol);
     if (fn) {
+      // A number passed for a parameter typed u32 or i32 is one.
+      args = args.map((arg, i) => {
+        const param = fn.node.parameters[i];
+        const declared =
+          param?.type && integerOf(checker.getTypeFromTypeNode(param.type));
+        return declared ? coerce(node.arguments[i], arg, declared) : arg;
+      });
       return callFunction(cx, fn, args);
     }
     const target = expr(cx, callee);
     if (target.type.k === "closure") {
+      const { params } = target.type;
+      args = args.map((arg, i) =>
+        params[i] && isInt(params[i])
+          ? coerce(node.arguments[i], arg, params[i])
+          : arg,
+      );
       return callClosure(cx, { code: target.code, type: target.type }, args);
     }
     return fail(node, "this cannot be called on the GPU");
@@ -1196,7 +1522,7 @@ export const compile = (
   const forEach = (
     cx: Cx,
     list: Value,
-    each: (inner: Cx, item: Value, index: string) => void,
+    each: (inner: Cx, item: Value, index: string, i: string) => void,
   ) => {
     const type = list.type as ListType;
     cx.m.buffers.set(type.base, type.elem);
@@ -1219,8 +1545,98 @@ export const compile = (
       `let ${index} = ${type.view ? `${list.code}.items[${i}]` : i};`,
     );
     emit(inner, `let ${item} = ${type.base}[${index}];`);
-    each(inner, { code: item, type: type.elem }, index);
+    each(inner, { code: item, type: type.elem }, index, i);
     emit(cx, "}");
+  };
+
+  /** Loops over a list or a tuple: `each` receives an item and its position. */
+  const eachItem = (
+    cx: Cx,
+    items: Value,
+    each: (inner: Cx, item: Value, i: string) => void,
+  ) => {
+    if (items.type.k === "list") {
+      forEach(cx, items, (inner, item, _index, i) => each(inner, item, i));
+      return;
+    }
+    const t = items.type as TupleType;
+    let tuple = items.code;
+    if (!/^[A-Za-z_][A-Za-z0-9_.]*$/.test(tuple)) {
+      tuple = cx.m.fresh("_tuple");
+      emit(cx, `let ${tuple} = ${items.code};`);
+    }
+    const i = cx.m.fresh("_i");
+    emit(cx, `for (var ${i} = 0u; ${i} < ${t.length}u; ${i}++) {`);
+    const inner: Cx = {
+      ...cx,
+      scope: new Scope(cx.scope),
+      indent: `${cx.indent}  `,
+    };
+    each(inner, { code: `${tuple}[${i}]`, type: t.elem }, i);
+    emit(cx, "}");
+  };
+
+  /** `some`, `every`, `findIndex` and `reduce`, on a list or a tuple. */
+  const search = (
+    cx: Cx,
+    node: ts.CallExpression,
+    items: Value,
+    method: string,
+  ): Value => {
+    const [fn, initial] = node.arguments;
+    if (!fn || !ts.isArrowFunction(fn) || ts.isBlock(fn.body)) {
+      return fail(
+        node,
+        `${method} takes an arrow function that is one expression`,
+      );
+    }
+    const result = cx.m.fresh("_r");
+    if (method === "reduce") {
+      if (!initial) {
+        return fail(node, "reduce on the GPU takes an initial value");
+      }
+      const start = expr(cx, initial);
+      emit(cx, `var ${result} = ${start.code};`);
+      eachItem(cx, items, (inner, item) => {
+        const [acc, each] = fn.parameters;
+        if (acc) {
+          bind(inner.scope, acc.name, { code: result, type: start.type });
+        }
+        if (each) {
+          bind(inner.scope, each.name, item);
+        }
+        const next = coerce(
+          fn.body,
+          expr(inner, fn.body as ts.Expression),
+          start.type,
+        );
+        if (typeKey(next.type) !== typeKey(start.type)) {
+          return fail(
+            fn.body,
+            `reduce starts with a ${typeKey(start.type)} and returns a ${typeKey(next.type)}`,
+          );
+        }
+        emit(inner, `${result} = ${next.code};`);
+      });
+      return { code: result, type: start.type };
+    }
+    const [init, found, type] = {
+      some: ["false", "true", BOOL],
+      every: ["true", "false", BOOL],
+      findIndex: ["-1.0", "", F32],
+    }[method] as [string, string, GType];
+    emit(cx, `var ${result} = ${init};`);
+    eachItem(cx, items, (inner, item, i) => {
+      if (fn.parameters[0]) {
+        bind(inner.scope, fn.parameters[0].name, item);
+      }
+      const test = expr(inner, fn.body as ts.Expression).code;
+      emit(inner, `if (${method === "every" ? `!${test}` : test}) {`);
+      emit(inner, `  ${result} = ${found || `f32(${i})`};`);
+      emit(inner, "  break;");
+      emit(inner, "}");
+    });
+    return { code: result, type };
   };
 
   /** `list.filter(...)`: a view, made of the indices of the items that are kept. */
@@ -1363,8 +1779,15 @@ export const compile = (
   /** `a = b`, `a += b`, `a++`: what WGSL only has as statements. */
   const assignment = (cx: Cx, node: ts.Expression): string | undefined => {
     if (ts.isBinaryExpression(node) && ASSIGN[node.operatorToken.kind]) {
+      const op = ASSIGN[node.operatorToken.kind]!;
       const target = expr(cx, node.left);
-      return `${target.code} ${ASSIGN[node.operatorToken.kind]} ${expr(cx, node.right).code}`;
+      // A shift is by a u32; anything else is of the type of the target.
+      let to = isVec(target.type) ? F32 : target.type;
+      if (op === "<<=" || op === ">>=") {
+        to = U32;
+      }
+      const value = coerce(node.right, expr(cx, node.right), to);
+      return `${target.code} ${op} ${value.code}`;
     }
     if (ts.isPostfixUnaryExpression(node) || ts.isPrefixUnaryExpression(node)) {
       const by = {
@@ -1372,7 +1795,9 @@ export const compile = (
         [ts.SyntaxKind.MinusMinusToken]: "-=",
       }[node.operator as number];
       if (by) {
-        return `${expr(cx, node.operand).code} ${by} 1.0`;
+        const target = expr(cx, node.operand);
+        const one = { u32: "1u", i32: "1i" }[target.type.k as string] ?? "1.0";
+        return `${target.code} ${by} ${one}`;
       }
     }
     return undefined;
@@ -1404,7 +1829,10 @@ export const compile = (
           if (!ts.isIdentifier(declaration.name) || !declaration.initializer) {
             return fail(declaration, "a loop variable is a name with a value");
           }
-          const value = expr(outer, declaration.initializer);
+          const value = declared(
+            declaration,
+            expr(outer, declaration.initializer),
+          );
           const name = wgslName(declaration.name.text);
           emit(outer, `var ${name} = ${value.code};`);
           outer.scope.set(checker.getSymbolAtLocation(declaration.name)!, {
@@ -1450,7 +1878,7 @@ export const compile = (
         if (!declaration.initializer) {
           return fail(declaration, "a variable needs a value");
         }
-        const value = expr(cx, declaration.initializer);
+        const value = declared(declaration, expr(cx, declaration.initializer));
         // A value that is already a name (or takes no room) is used as it is.
         const named =
           !stored(value.type) || /^_?[A-Za-z][A-Za-z0-9_]*$/.test(value.code);
@@ -1476,7 +1904,10 @@ export const compile = (
         emit(cx, "return;");
         return;
       }
-      const value = expr(cx, node.expression);
+      let value = expr(cx, node.expression);
+      if (cx.fn.returns && value.literal !== undefined) {
+        value = coerce(node, value, cx.fn.returns);
+      }
       if (cx.fn.returns && typeKey(cx.fn.returns) !== typeKey(value.type)) {
         return fail(
           node,
@@ -1529,6 +1960,23 @@ export const compile = (
       });
       return;
     }
+    if (ts.isDoStatement(node)) {
+      // The test is in `continuing`, so that `continue` still tests.
+      emit(cx, "loop {");
+      block(cx, node.statement);
+      const inner: Cx = { ...cx, indent: `${cx.indent}  ` };
+      const [test, first] = apart(inner, node.expression);
+      emit(inner, "continuing {");
+      cx.out.push(...first);
+      emit(inner, `  break if !${test.code};`);
+      emit(inner, "}");
+      emit(cx, "}");
+      return;
+    }
+    if (ts.isSwitchStatement(node)) {
+      switchStatement(cx, node);
+      return;
+    }
     if (ts.isBlock(node)) {
       emit(cx, "{");
       block(cx, node);
@@ -1536,6 +1984,90 @@ export const compile = (
       return;
     }
     return fail(node, "this statement is not supported on the GPU");
+  };
+
+  /** A value given to a name declared `u32` or `i32` is one: `let i: u32 = 0`. */
+  const declared = (declaration: ts.VariableDeclaration, value: Value) => {
+    const integer =
+      declaration.type &&
+      integerOf(checker.getTypeFromTypeNode(declaration.type));
+    return integer ? coerce(declaration, value, integer) : value;
+  };
+
+  /** Whether `node` contains a `break` that would end this clause (not one of a loop inside it). */
+  const breaks = (node: ts.Node): boolean =>
+    ts.isBreakStatement(node) ||
+    (!ts.isIterationStatement(node, false) &&
+      !ts.isSwitchStatement(node) &&
+      !isFn(node) &&
+      (ts.forEachChild(node, breaks) ?? false));
+
+  /**
+   * `switch` becomes `if`... `else if`... `else`: its subject can be any
+   * value, an f32 included. A clause ends with `break`, `return` or
+   * `continue`; cases with no statements share the next one's.
+   */
+  const switchStatement = (cx: Cx, node: ts.SwitchStatement) => {
+    let subject = expr(cx, node.expression);
+    if (!/^[A-Za-z_][A-Za-z0-9_.]*$/.test(subject.code)) {
+      const name = cx.m.fresh("_s");
+      emit(cx, `let ${name} = ${subject.code};`);
+      subject = { ...subject, code: name };
+    }
+    const clauses = node.caseBlock.clauses;
+    let tests: string[] = [];
+    let otherwise = false;
+    let first = true;
+    clauses.forEach((clause, n) => {
+      if (ts.isDefaultClause(clause)) {
+        otherwise = true;
+      } else {
+        const [a, b] = unify(clause, subject, expr(cx, clause.expression));
+        tests.push(`(${a.code} == ${b.code})`);
+      }
+      if (clause.statements.length === 0) {
+        if (n === clauses.length - 1) {
+          return fail(clause, "the last case of a switch needs statements");
+        }
+        return;
+      }
+      const statements = [...clause.statements];
+      const last = statements[statements.length - 1];
+      if (ts.isBreakStatement(last)) {
+        statements.pop();
+      } else if (
+        n < clauses.length - 1 &&
+        !ts.isReturnStatement(last) &&
+        !ts.isContinueStatement(last)
+      ) {
+        return fail(clause, "a case ends with break, return or continue");
+      }
+      if (statements.some(breaks)) {
+        return fail(clause, "break ends a case only as its last statement");
+      }
+      if (otherwise && n < clauses.length - 1) {
+        return fail(clause, "default is the last case of a switch");
+      }
+      const test = otherwise ? "" : tests.join(" || ");
+      if (first) {
+        emit(cx, otherwise ? "{" : `if (${test}) {`);
+      } else {
+        emit(cx, otherwise ? "} else {" : `} else if (${test}) {`);
+      }
+      const inner: Cx = {
+        ...cx,
+        scope: new Scope(cx.scope),
+        indent: `${cx.indent}  `,
+      };
+      for (const child of statements) {
+        statement(inner, child);
+      }
+      first = false;
+      tests = [];
+    });
+    if (!first) {
+      emit(cx, "}");
+    }
   };
 
   /** The statements of `node`, one level deeper. */
@@ -1565,12 +2097,20 @@ export const compile = (
       indent: "  ",
       fn: {},
     };
+    // A function declared to return a u32 or an i32 returns one.
+    const integer = fn.type && integerOf(checker.getTypeFromTypeNode(fn.type));
+    if (integer) {
+      cx.fn.returns = integer;
+    }
     if (ts.isBlock(fn.body!)) {
       for (const child of fn.body.statements) {
         statement(cx, child);
       }
     } else {
-      const value = expr(cx, fn.body as ts.Expression);
+      let value = expr(cx, fn.body as ts.Expression);
+      if (integer) {
+        value = coerce(fn.body!, value, integer);
+      }
       cx.fn.returns = value.type;
       emit(cx, `return ${value.code};`);
     }

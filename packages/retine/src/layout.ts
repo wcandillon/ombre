@@ -4,7 +4,7 @@
 
 export type Layout =
   | {
-      t: "f32" | "u32" | "vec2f" | "vec3f" | "vec4f";
+      t: "f32" | "u32" | "i32" | "vec2f" | "vec3f" | "vec4f";
       size: number;
       align: number;
     }
@@ -41,10 +41,10 @@ export interface UnionKind {
 const roundUp = (value: number, to: number) => Math.ceil(value / to) * to;
 
 export const primitive = (
-  t: "f32" | "u32" | "vec2f" | "vec3f" | "vec4f",
+  t: "f32" | "u32" | "i32" | "vec2f" | "vec3f" | "vec4f",
 ): Layout => {
   // A vec3f takes 12 bytes and is aligned like a vec4f.
-  const size = { f32: 4, u32: 4, vec2f: 8, vec3f: 12, vec4f: 16 }[t];
+  const size = { f32: 4, u32: 4, i32: 4, vec2f: 8, vec3f: 12, vec4f: 16 }[t];
   return { t, size, align: t === "vec3f" ? 16 : size };
 };
 

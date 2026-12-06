@@ -156,7 +156,7 @@ describe("what is refused", () => {
 export const bad = () =>
   compute([2, 2], () => {
     "use gpu";
-    switch (2) {}
+    try {} finally {}
     return vec4(1);
   });
 `,

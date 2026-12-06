@@ -87,6 +87,26 @@ export const vec4 = ((...parts: Part[]) => {
   (xy: Vec2, z: number, w: number): Vec4;
 };
 
+// Integers. A number is an `f32` on the GPU; one typed `u32` or `i32` is an
+// integer there. On the CPU, both are numbers: any number can be passed.
+declare const INTEGER: unique symbol;
+
+/** A whole number from 0 to 2³²-1: a `u32` on the GPU. */
+export type u32 = number & { readonly [INTEGER]?: "u32" };
+/** A whole number from -2³¹ to 2³¹-1: an `i32` on the GPU. */
+export type i32 = number & { readonly [INTEGER]?: "i32" };
+/** A number: an `f32` on the GPU. The same as `number`. */
+export type f32 = number;
+
+/** Converts to a `u32`: drops the fraction, and clamps to its range like WGSL. */
+export const u32 = (x: number): u32 =>
+  Math.min(Math.max(Math.trunc(x), 0), 4294967295) || 0;
+/** Converts to an `i32`: drops the fraction, and clamps to its range like WGSL. */
+export const i32 = (x: number): i32 =>
+  Math.min(Math.max(Math.trunc(x), -2147483648), 2147483647) || 0;
+/** Converts to an `f32`. */
+export const f32 = (x: number): f32 => Math.fround(x);
+
 /** Stands for something only the GPU does. */
 export const gpuOnly = <F>(name: string) =>
   (() => {

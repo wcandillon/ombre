@@ -7,14 +7,15 @@ Rétine supports what its examples and tests use, and little more.
 
 ## The language
 
-- **Numbers are `f32`.** There are no integers in a program, loop counters included.
-- **Statements:** `const`, `let`, assignment, `if`, `for`, `while`, `for...of` over an array, `break`, `continue`, `return`.
-- **Expressions:** arithmetic and comparisons on numbers and vectors, `a ? b : c` (both sides are computed), calls, property access, JSX.
-- **Vectors:** `Vec2`, `Vec3`, `Vec4`, with their constructors and swizzles.
+- **Numbers are `f32`.** A value is an integer only when its type says so: `u32` or `i32`. A number written in the program, `1`, takes the type of what it meets. Anything else is converted with `u32()`, `i32()` or `f32()`.
+- **Statements:** `const`, `let`, assignment (`+=`, `&=`, `<<=`...), `++`, `--`, `if`, `switch`, `for`, `while`, `do...while`, `for...of` over an array or a tuple, `break`, `continue`, `return`.
+- **`switch`** becomes `if`... `else if`: its subject can be a number. A case ends with `break`, `return` or `continue`, and `default` comes last.
+- **Expressions:** arithmetic and comparisons on numbers and vectors, bit operators on integers, `a ? b : c` and `&&`, `||` (only the side that decides is computed), calls, property access, object literals, JSX.
+- **Vectors:** `Vec2`, `Vec3`, `Vec4`, with their constructors and swizzles. No integer vectors.
 - **Built-ins:** the usual ones of WGSL (`length`, `dot`, `normalize`, `mix`, `clamp`, `smoothstep`, `sin`, `exp`...), and `mod`.
-- **Arrays:** `for...of`, `filter` with a one-expression arrow, and `length`.
-- **Tuples:** `[number, number]`, `[Vec2, Vec2]`... become a WGSL `array<T, N>`, held in place. Their items have one type. They are read with `t[i]`, `const [a, b] = t`, `for...of` and `length`.
-- **No objects made on the GPU.** A function returns a number, a vector or an element.
+- **Arrays:** `a[i]`, `for...of`, `length`, and `filter`, `some`, `every`, `findIndex` and `reduce` with a one-expression arrow. `reduce` takes an initial value. There is no `find`: it could find nothing, and the GPU has no `undefined`.
+- **Tuples:** `[number, number]`, `[Vec2, Vec2]`... become a WGSL `array<T, N>`, held in place. Their items have one type. They are read with `t[i]`, `const [a, b] = t`, `for...of`, `length` and the methods of arrays. A tuple is not made on the GPU.
+- **Objects:** an object literal is a struct, typed by TypeScript: `return { dist, material }`. It lists every field, and holds no array.
 - **One module.** A program cannot import another program.
 
 ## Lists have a capacity

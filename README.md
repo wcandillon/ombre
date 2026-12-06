@@ -72,8 +72,9 @@ You never write one: the compiler derives it from your types.
 | TypeScript | WGSL |
 | --- | --- |
 | `number` | `f32` |
+| `u32`, `i32` | `u32`, `i32` |
 | `Vec2`, `Vec3`, `Vec4` | `vec2f`, `vec3f`, `vec4f` |
-| An object type | A struct, fields in order |
+| An object type | A struct, fields in order. An object literal on the GPU makes one |
 | A tuple, such as `[Vec2, Vec2, Vec2]` | A fixed-size array, `array<vec2f, 3>`, stored inline |
 | An array, `T[]` | A storage buffer of any length |
 | A function type, such as `Shape` | A tagged union: a `kind`, then the captures of each function of that type in the module |

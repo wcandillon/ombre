@@ -63,6 +63,9 @@ const write = (
     case "u32":
       view.setUint32(at, value, true);
       return;
+    case "i32":
+      view.setInt32(at, value, true);
+      return;
     case "vec2f":
       view.setFloat32(at, value.x, true);
       view.setFloat32(at + 4, value.y, true);
@@ -114,6 +117,8 @@ const read = (view: DataView, at: number, layout: Layout): unknown => {
       return view.getFloat32(at, true);
     case "u32":
       return view.getUint32(at, true);
+    case "i32":
+      return view.getInt32(at, true);
     case "vec2f":
       return { x: view.getFloat32(at, true), y: view.getFloat32(at + 4, true) };
     case "vec3f":

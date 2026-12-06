@@ -9,12 +9,55 @@ You never write one: the compiler derives it from your TypeScript types.
 | TypeScript | WGSL |
 | --- | --- |
 | `number` | `f32` |
+| `u32`, `i32` | `u32`, `i32` |
 | `Vec2`, `Vec3`, `Vec4` | `vec2f`, `vec3f`, `vec4f` |
 | An object type | A struct, fields in order |
 | A tuple, such as `[Vec2, Vec2, Vec2]` | A fixed-size array, `array<vec2f, 3>`, stored inline |
 | An array, `T[]` | A storage buffer of any length |
 | A function type, such as `Shape` | A tagged union: a `kind`, then the captures of each function of that type in the module |
 | A JSX element | A tagged union: a `kind`, then the props of each component |
+
+## Integers
+
+A number is an `f32`. Name an integer type to get an integer:
+
+```tsx
+import { u32, f32 } from "retine";
+
+const hash = (x: u32): u32 => {
+  "use gpu";
+  const state = x * 747796405 + 2891336453;
+  const word = ((state >> ((state >> 28) + 4)) ^ state) * 277803737;
+  return (word >> 22) ^ word;
+};
+
+const noise = f32(hash(u32(p.x))) / 4294967295;
+```
+
+On the CPU, a `u32` is a number, and any number can be passed for one.
+On the GPU, a number written in the program takes the type of what it meets: `x * 747796405` is a `u32` product.
+Anything else is converted, with `u32()`, `i32()` or `f32()`: an `f32` and a `u32` are never mixed silently.
+
+## Objects
+
+An object made on the GPU is a struct, of the type TypeScript gives it:
+
+```tsx
+interface Hit {
+  dist: number;
+  material: number;
+}
+
+const nearer = (a: Hit, b: Hit) => {
+  "use gpu";
+  return a.dist < b.dist ? a : b;
+};
+
+const sphere = ({ c, r, material }: Sphere): Solid => (p) => {
+  "use gpu";
+  return { dist: length(p - c) - r, material };
+};
+```
 
 ## Tuples and arrays
 
@@ -32,6 +75,7 @@ const triangle = ({ points }: { points: Triangle }): Shape => (p) => {
 
 An array can be as long as you like, so it is uploaded as a storage buffer.
 Which buffer it is, is known when compiling: it takes no room inside a value.
+Both are read with `a[i]`, `for...of`, `some`, `every`, `findIndex` and `reduce`.
 
 ## Lists
 
