@@ -2,7 +2,9 @@ export const appName = "Rétine";
 export const appTagline = "One program, two computers";
 export const appDescription =
   "TypeScript closures and components that cross from the CPU to the GPU, and from one GPU pass to the next.";
-export const siteUrl = "http://localhost:3000";
+export const siteUrl = process.env.SITE_URL ?? "http://localhost:3000";
+/** Where the site is served, for the paths that Next does not prefix itself. */
+export const basePath = process.env.BASE_PATH ?? "";
 export const docsRoute = "/docs";
 
 // The apps/example playground: run `yarn workspace example dev`.

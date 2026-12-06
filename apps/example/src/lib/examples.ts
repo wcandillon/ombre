@@ -14,6 +14,8 @@ import reactionDiffusion from "../examples/reaction-diffusion.tsx?raw";
 import solar from "../examples/solar.tsx?raw";
 import tiles from "../examples/tiles.tsx?raw";
 
+import { slug } from "./links";
+
 export interface Example {
   /** Its file, and its link before links were named after it: `?example=<id>`. */
   id: string;
@@ -118,28 +120,26 @@ export const examples: Example[] = [
   },
 ];
 
-/** The name of an example in its link: "Hello World" is `hello-world`. */
-const slug = ({ name }: Example) =>
-  name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
-
-/** The link to an example: `/examples/<its name>`. */
-export const linkTo = (example: Example) => `/examples/${slug(example)}`;
+/** The link to an example: `<base>examples/<its name>`. */
+export const linkTo = (example: Example) =>
+  `${import.meta.env.BASE_URL}examples/${slug(example.name)}`;
 
 /**
- * The example a URL names: `/examples/<name>`, or an older `?example=<id>`.
- * The first one otherwise.
+ * The example a URL names: `examples/<name>` under the base of the site, or an
+ * older `?example=<id>`. The first one otherwise.
  */
 export const linked = ({ pathname, search }: Location) => {
-  const [, folder, name] = pathname.split("/");
+  const base = import.meta.env.BASE_URL;
+  const path = pathname.startsWith(base)
+    ? pathname.slice(base.length)
+    : pathname.slice(1);
+  const [folder, name = ""] = path.replace(/\.html$/, "").split("/");
   const id = new URLSearchParams(search).get("example");
   return (
     examples.find(
       (example) =>
         (folder === "examples" || folder === "example") &&
-        slug(example) === name,
+        slug(example.name) === name,
     ) ??
     examples.find((example) => example.id === id) ??
     examples[0]

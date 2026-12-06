@@ -1,6 +1,11 @@
 // What the page does with a program: have it compiled, load its CPU half, and
 // call its `render` every frame.
 
+import precompiled from "virtual:compiled";
+
+import { examples } from "./examples";
+import { RUNTIME } from "./links";
+
 /** What the dev server answers to /compile. */
 export interface Compiled {
   /** The CPU half: an ES module. */
@@ -51,12 +56,42 @@ export interface Frame {
 }
 
 export const compileSource = async (source: string): Promise<Compiled> => {
+  if (import.meta.env.PROD) {
+    return precompiledFor(source);
+  }
   const response = await fetch("/compile", { method: "POST", body: source });
   const answer = await response.json();
   if (answer.error) {
     throw new Error(answer.error);
   }
   return answer;
+};
+
+/**
+ * On the static site, there is no server to compile: an example runs as the
+ * build compiled it, and an edited program waits for the dev server.
+ */
+const precompiledFor = (source: string): Compiled => {
+  const example = examples.find((each) => each.source === source);
+  const compiled = example && precompiled[example.id];
+  if (!compiled) {
+    throw new Error(
+      "This page runs the examples as they were compiled with the site. To run an edited program, start the playground with its compiler: yarn workspace example dev",
+    );
+  }
+  // The language is a chunk of the site, imported by its URL.
+  const runtime = new URL(
+    `${import.meta.env.BASE_URL}assets/retine.js`,
+    location.href,
+  ).href;
+  return {
+    ...compiled,
+    js: compiled.js.replaceAll(
+      JSON.stringify(RUNTIME),
+      JSON.stringify(runtime),
+    ),
+    runtime,
+  };
 };
 
 let devicePromise: Promise<GPUDevice> | undefined;

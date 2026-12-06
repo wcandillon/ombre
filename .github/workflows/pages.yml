@@ -1,0 +1,59 @@
+# The documentation and the playground, as one static site on GitHub Pages:
+# the documentation at /<repository>/, the playground at
+# /<repository>/examples/<name>, its examples compiled with the build.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time; one that started is not cancelled.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: corepack enable
+      - run: yarn install --immutable
+      - id: pages
+        uses: actions/configure-pages@v5
+      - name: Documentation
+        run: yarn workspace docs build
+        env:
+          BASE_PATH: ${{ steps.pages.outputs.base_path }}
+          SITE_URL: ${{ steps.pages.outputs.origin }}
+          EXAMPLE_BASE_URL: ${{ steps.pages.outputs.base_path }}/examples/hello-world
+      - name: Playground
+        run: yarn workspace example build
+        env:
+          BASE: ${{ steps.pages.outputs.base_path }}/
+      - name: One site
+        run: |
+          cp -R apps/example/dist/. apps/docs/out/
+          touch apps/docs/out/.nojekyll
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: apps/docs/out
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

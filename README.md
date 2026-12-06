@@ -1,8 +1,25 @@
 # Rétine
 
-**ré·tine** /ʁe.tin/ *n. f.* The retina.
+**ré·tine** /ʁe.tin/ *n. f.*
 
-A proof of concept for "WebGPU for Two Computers": a TypeScript program whose closures and components cross from the CPU to the GPU, and from one GPU pass to the next.
+A TypeScript program whose execution crosses from the CPU to the GPU, and from one GPU pass to the next.
+This project was born from writing the ["WebGPU for Two Computers"](https://wcandillon.dev/article/webgpu-for-two-computers) essay.
+
+```sh
+npm install retine
+```
+
+## Two Boundaries, One Syntax Each
+
+A Rétine program can cross two boundaries: the one between the CPU and the GPU, and the one between a GPU pass and the next.
+The compiler needs to know about each crossing statically, so each one has its own syntax.
+
+The first is the `"use gpu"` directive: it tells the compiler that a function runs on the GPU.
+[tsover](https://tsover.swmansion.com/) provides the operator overloading that GPU code can't do without (`p - c` on vectors), and the compiler translates these functions to WGSL.
+
+The second is JSX: an element such as `<Drawings drawings={tiled} />` is a component and its props, not called yet.
+A pass that returns one hands it to the next pass, which renders it.
+The [Hello World](https://wcandillon.github.io/retine/examples/hello-world) example shows the generated WGSL and JavaScript next to the program.
 
 ```tsx
 const circle = ({ c, r }: { c: Vec2; r: number }): Shape => (p) => {
@@ -23,29 +40,43 @@ const image = await compute([256, 256], (p) => {
 });
 ```
 
-The package is `retine`.
+## How It Works
 
-## Commands
+Code can't be sent to a GPU: a pipeline is compiled before anything runs.
+So the compiler reads the whole module ahead of time, with TypeScript's own type checker, and splits it in two.
 
-```sh
-yarn                          # install
-yarn test                     # the tests, on the GPU, with image snapshots
-yarn workspace example dev    # the playground, http://localhost:5173
-yarn workspace docs dev       # the documentation, http://localhost:3000
-yarn build                    # the package (tsup) and the docs (a static site)
-yarn tsc
-yarn lint
+**The CPU half** is your module as JavaScript, with everything meant for the GPU taken out:
+
+```js
+const __gpu = __register({ kernels: [/* the WGSL and the layouts of each pass */] });
+
+const circle = ({ c, r }) => __gpu.closure(1, { c, r });
+const Tile = __gpu.gpuOnly();
+
+const tiles = __gpu.compute(0, { drawings }, [16, 16]);
+const image = await __gpu.compute(1, { tiles }, [256, 256]);
 ```
 
-## What is where
+- A closure becomes a record: which function it is, and what it captured. Calling `circle` on the CPU runs none of its body.
+- A component becomes a placeholder: it only exists on the GPU.
+- A call to `compute` becomes the number of a pass, with what its kernel captured.
 
-| Folder | What it is |
-| --- | --- |
-| [packages/retine](packages/retine) | The language, its compiler and its runtime |
-| [apps/example](apps/example) | The playground: an editor, a canvas, and the generated WGSL |
-| [apps/docs](apps/docs) | The documentation, with Fumadocs |
+**The GPU half** is one WGSL module per pass. Each one holds the kernel, the components the pass renders, the closures it can call, and nothing else.
 
-The setup follows the redraw repository: yarn workspaces, jest with a Dawn device and PNG baselines, the same lint configuration, Fumadocs on Next.js for the docs, Vite for the example app.
+Closures and elements are values on the GPU too:
+
+- A function type such as `Shape` becomes a record: a kind, then the captures of each kind. Calling `shape(p)` is a `switch` on that kind. A new circle is new data; a new kind of shape is a new case, and so a new shader.
+- An element becomes a record of the same form: which component, then its props. When a kernel returns an element, the pass calls that component once per cell. If the component returns another element, the pass writes it to a buffer instead, for a later pass to render.
+
+That is how the two passes above work. The first renders `<Tile>` 16 × 16 times and keeps the `<Drawings>` element each tile returns, with the indices of the drawings it kept.
+The second reads the element of its tile with `tiles.at(p / 16)` and renders it per pixel, over a short list.
+Nothing is read back to the CPU in between, and the second pass binds the very scene buffer the first one uploaded.
+
+**Layouts come from types.** Everything that crosses needs a layout: where each field sits in a buffer.
+The compiler derives it from the TypeScript type (`number` is an `f32`, `Vec2` a `vec2f`, an object a struct), so it is never written twice.
+The runtime never sees your types: the compiler hands it one manifest per module, the WGSL of each pass and the layouts to follow when writing what a pass captured and reading what it computed.
+
+See [How it compiles](apps/docs/content/docs/compiler.mdx) for the details.
 
 ## The package
 
