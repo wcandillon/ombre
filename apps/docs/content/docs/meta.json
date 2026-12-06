@@ -5,15 +5,12 @@
     "intro",
     "installation",
     "playground",
-    "examples",
     "---The Language---",
     "closures",
     "components",
-    "types",
+    "compiler",
     "limits",
     "---Under the Hood---",
-    "architecture",
-    "debugging-and-portability",
-    "development"
+    "debugging-and-portability"
   ]
 }

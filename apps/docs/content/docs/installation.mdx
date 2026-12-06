@@ -1,11 +1,18 @@
 ---
 title: Installation
-description: Add Rétine to an app, give it a device, and compile programs when the app is built.
+description: What Rétine requires, how to add it to an app, and how programs are compiled when the app is built.
 ---
 
 ```sh
 npm install retine
 ```
+
+## Requirements
+
+- **WebGPU, where the app runs.** A program runs as compute passes on a `GPUDevice`: in a browser that has WebGPU, or in Node through Dawn (the [`webgpu`](https://www.npmjs.com/package/webgpu) package). The runtime does not create the device: [you give it one](#the-device).
+- **Node, where the app is built.** The compiler uses TypeScript's type checker, so programs are compiled ahead of time. What it outputs is plain JavaScript and WGSL, and needs neither Node nor TypeScript.
+- **A bundler**, to compile programs with the build: Vite, Rollup, Rolldown, esbuild, webpack, Rspack or Farm. Without one, [call the compiler yourself](#without-a-bundler).
+- **tsover as your TypeScript**, for operators on vectors to type-check in your editor.
 
 ## TypeScript
 

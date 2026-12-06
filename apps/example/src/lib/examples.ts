@@ -7,10 +7,8 @@ import ghostedO from "../examples/ghosted-o.tsx?raw";
 import hello from "../examples/hello.tsx?raw";
 import iris from "../examples/iris.tsx?raw";
 import jumpFlood from "../examples/jump-flood.tsx?raw";
-import life from "../examples/life.tsx?raw";
 import pick from "../examples/pick.tsx?raw";
 import primitives from "../examples/primitives.tsx?raw";
-import raymarch from "../examples/raymarch.tsx?raw";
 import reactionDiffusion from "../examples/reaction-diffusion.tsx?raw";
 import solar from "../examples/solar.tsx?raw";
 import tiles from "../examples/tiles.tsx?raw";
@@ -48,27 +46,15 @@ export const examples: Example[] = [
     source: pick,
   },
   {
-    id: "raymarch",
-    name: "Ray marching",
-    title: "Ray marching: solids as closures",
-    source: raymarch,
-  },
-  {
     id: "cone-march",
     name: "Cone marching",
     title: "Ray marching in two passes: a cone per tile",
     source: coneMarch,
   },
   {
-    id: "life",
-    name: "Game of Life",
-    title: "Game of Life: a pass per generation",
-    source: life,
-  },
-  {
     id: "reaction-diffusion",
     name: "Reaction-diffusion",
-    title: "Reaction-diffusion: twelve passes per frame",
+    title: "Reaction-diffusion: sixteen passes per frame",
     source: reactionDiffusion,
   },
   {

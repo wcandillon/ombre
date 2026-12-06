@@ -67,21 +67,12 @@ Two things follow from this design:
 ### Layouts come from types
 
 Every value that crosses to the GPU needs a layout: where each field sits in a buffer.
-You never write one: the compiler derives it from your types.
+You never write one: the compiler derives it from your types, so `{ c: Vec2; r: number }` is written once.
 
-| TypeScript | WGSL |
-| --- | --- |
-| `number` | `f32` |
-| `u32`, `i32` | `u32`, `i32` |
-| `Vec2`, `Vec3`, `Vec4` | `vec2f`, `vec3f`, `vec4f` |
-| An object type | A struct, fields in order. An object literal on the GPU makes one |
-| A tuple, such as `[Vec2, Vec2, Vec2]` | A fixed-size array, `array<vec2f, 3>`, stored inline |
-| An array, `T[]` | A storage buffer of any length |
-| A function type, such as `Shape` | A tagged union: a `kind`, then the captures of each function of that type in the module. WGSL has no function pointers: a call is a `switch` on the kind |
-| A JSX element | A tagged union: a `kind`, then the props of each component |
+A function type such as `Shape` becomes a tagged union: a `kind`, then the captures of each function of that type in the module.
+WGSL has no function pointers, so calling one is a `switch` on the kind.
 
-Use a tuple when the length is fixed: it travels inside the value that holds it.
-An array can be as long as you like, so it gets a buffer of its own.
+See [Compiler](https://wcandillon.github.io/retine/docs/compiler) for what each type becomes, byte by byte.
 
 ## In your app
 
@@ -107,41 +98,8 @@ If the rest of your app uses React's JSX, start a program with `/** @jsxImportSo
 
 See [Installation](https://wcandillon.github.io/retine/docs/installation) for giving the runtime its device.
 
-## Examples
-
-Each example is one file in [apps/example/src/examples](apps/example/src/examples). Open it in the [playground](https://wcandillon.github.io/retine/examples/hello-world) to edit it and read the WGSL it compiles to.
-
-| Example | What it shows |
-| --- | --- |
-| `hello` | A closure made on the CPU, called per pixel |
-| `iris` | An eye that follows the pointer, in one pass |
-| `raymarch` | Ray marching: solids as closures, in one pass |
-| `solar` | A glow over noise, in one pass |
-| `ghosted-o` | A ring blurred in closed form |
-| `primitives` | Twenty-two solids, with shadows and occlusion |
-| `tiles` | Two passes: a tile hands its pixels an element |
-| `pick` | A tile picks which component its pixels render |
-| `cone-march` | Ray marching in two passes: a cone per tile, then a ray per pixel |
-| `life` | Game of Life: each generation is a pass over the one before |
-| `reaction-diffusion` | Gray-Scott: twelve passes per frame, one kernel |
-| `jump-flood` | A Voronoi diagram by jump flooding: nine passes, one kernel |
-| `fluid` | Stable Fluids: twenty-five passes per frame |
-| `film` | Film membranes: 4096 oriented particles, drag to orbit. Forked from [compute.toys/view/3203](https://compute.toys/view/3203) |
-| `buddhabrot` | Orbits sorted by pixel, without atomics |
-| `black-hole` | Particles in curved space, drag to orbit |
-
 ## Limits
 
 Rétine is a proof of concept: a small language, filtered lists of 16 items at most, one module per program, and a compiler that needs Node.
 See [Limits](https://wcandillon.github.io/retine/docs/limits).
 
-## Development
-
-```sh
-yarn                          # install
-yarn test                     # the tests, on a real GPU
-yarn workspace example dev    # the playground
-yarn workspace docs dev       # the documentation
-```
-
-How the compiler, the layouts and the runtime fit together is in [Architecture](https://wcandillon.github.io/retine/docs/architecture).

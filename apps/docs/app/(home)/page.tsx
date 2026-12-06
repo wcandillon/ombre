@@ -90,7 +90,11 @@ export default function HomePage() {
           A pass returns an element; the next pass renders it. A tile hands its
           pixels only the drawings that touch it.
         </Showcase>
-        <Showcase title="Passes" href="/docs/examples" image="fluid">
+        <Showcase
+          title="Passes"
+          href="/docs/components#state-that-stays-on-the-gpu"
+          image="fluid"
+        >
           A simulation is a pass per step, each one reading the last. Stable
           Fluids runs twenty-five of them per frame.
         </Showcase>

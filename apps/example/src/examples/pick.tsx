@@ -51,13 +51,13 @@ const touches = (shape: Shape, tile: Vec2) => {
 
 const Background = () => {
   "use gpu";
-  return vec4(0.97, 0.97, 0.95, 1);
+  return vec4(0);
 };
 
 const Drawings = ({ drawings }: { drawings: Drawing[] }) => {
   "use gpu";
   const { p, screen } = useCompute();
-  let dst = vec4(1, 1, 1, 1);
+  let dst = vec4(0);
   for (const { shape, shade } of drawings) {
     dst = mix(dst, shade(p / screen), saturate(0.5 - shape(p)));
   }

@@ -22,7 +22,7 @@ This page lists what exists today, then what could be built on it.
 
 The compiler splits a module into two plain files.
 The CPU half is JavaScript: a closure is a record of what it captured, and a pass is a call to the runtime with its number.
-The GPU half, the manifest, is the WGSL of each pass and the [layouts](./architecture.mdx#layouts) of what it reads and writes, as JSON.
+The GPU half, the manifest, is the WGSL of each pass and the [layouts](./compiler.mdx#the-manifest) of what it reads and writes, as JSON.
 
 The runtime knows nothing else about a program.
 It writes the captures with a `DataView`, following the layouts, dispatches, and reads the results the same way.
@@ -82,7 +82,7 @@ The tests run in Node, through Dawn (the [`webgpu`](https://www.npmjs.com/packag
 They compare each picture to a PNG baseline, and leave a `.diff.png` when one differs.
 `DAWN_DUMP=1` prints every shader as the driver gets it, in MSL on a Mac.
 
-See [Development](./development.mdx#the-tests).
+See [CONTRIBUTING.md](https://github.com/wcandillon/retine/blob/main/CONTRIBUTING.md#the-tests).
 
 ## Debugging: opportunities
 
