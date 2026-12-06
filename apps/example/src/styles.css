@@ -49,9 +49,10 @@ header select {
   font-variant-numeric: tabular-nums;
 }
 
+/* The golden ratio: the code takes 38.2% of the width, the output 61.8%. */
 main {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 38.2fr) minmax(0, 61.8fr);
   flex: 1;
   min-height: 0;
 }
@@ -72,15 +73,93 @@ main {
   min-height: 0;
 }
 
-.canvases {
+/* The picture takes 61.8% of the output's height; the passes, the rest. */
+.canvases[hidden],
+.passes[hidden] {
+  display: none;
+}
+
+/* Every pass of the frame, as large as they all fit. */
+.passes {
+  flex: 0 0 61.8%;
+  min-height: 0;
+  overflow: auto;
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  justify-content: center;
+  align-content: center;
+  border-bottom: 1px solid var(--border);
+}
+
+.passes canvas {
+  cursor: pointer;
+}
+
+.passes figcaption {
   display: flex;
+  flex-direction: column;
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.passes figcaption span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.views {
+  display: flex;
+}
+
+.views button {
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  background: #f6f8fa;
+  cursor: pointer;
+}
+
+.views button:first-child {
+  border-radius: 6px 0 0 6px;
+}
+
+.views button:last-child {
+  border-left: none;
+  border-radius: 0 6px 6px 0;
+}
+
+.views button.active {
+  background: white;
+  font-weight: 600;
+}
+.canvases {
+  flex: 0 0 61.8%;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   gap: 16px;
   padding: 16px;
   border-bottom: 1px solid var(--border);
+  container-type: size;
 }
 
 figure {
   margin: 0;
+  /* The largest square that fits, under its caption. */
+  --side: min(100cqh - 24px, 100cqw);
+}
+
+/* When the tiles are shown too, the two pictures share the width. */
+.canvases:not(:has(canvas[hidden])) figure {
+  --side: min(100cqh - 24px, (100cqw - 16px) / 2);
 }
 
 figure:has(canvas[hidden]) {
@@ -89,8 +168,8 @@ figure:has(canvas[hidden]) {
 
 canvas {
   display: block;
-  width: 256px;
-  height: 256px;
+  width: var(--side);
+  height: var(--side);
   border: 1px solid var(--border);
   image-rendering: pixelated;
 }

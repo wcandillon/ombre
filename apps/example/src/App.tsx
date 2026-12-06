@@ -1,13 +1,14 @@
 import { javascript } from "@codemirror/lang-javascript";
 import { githubLight } from "@uiw/codemirror-theme-github";
 import CodeMirror from "@uiw/react-codemirror";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 
 import { examples } from "./lib/examples";
 import {
   compileSource,
   loadProgram,
   type Compiled,
+  type Mouse,
   type Stats,
 } from "./lib/playground";
 
@@ -22,6 +23,21 @@ export const App = () => {
   const [tab, setTab] = useState(0);
   const image = useRef<HTMLCanvasElement>(null);
   const tiles = useRef<HTMLCanvasElement>(null);
+  const mouse = useRef<Mouse>({ x: 0, y: 0, down: false });
+  // The last pass in big, or every pass of the frame in a grid.
+  const [view, setView] = useState<"last" | "all">("last");
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const passes = useRef<HTMLDivElement>(null);
+
+  // The pointer over the picture, in the pixels of the grid it shows: the
+  // canvas is drawn at another size than the grid it holds.
+  const point = (event: PointerEvent<HTMLCanvasElement>) => {
+    const canvas = event.currentTarget;
+    const box = canvas.getBoundingClientRect();
+    mouse.current.x = ((event.clientX - box.left) * canvas.width) / box.width;
+    mouse.current.y = ((event.clientY - box.top) * canvas.height) / box.height;
+  };
 
   // Compile the program a moment after the last keystroke, then run it every
   // frame until the next one replaces it.
@@ -39,7 +55,13 @@ export const App = () => {
         setError(undefined);
         const start = performance.now();
         while (running) {
-          await program.frame((performance.now() - start) / 1000);
+          await program.frame(
+            (performance.now() - start) / 1000,
+            mouse.current,
+            viewRef.current === "all"
+              ? { passes: passes.current!, pick: setTab }
+              : undefined,
+          );
           setStats(program.stats());
           await new Promise(requestAnimationFrame);
         }
@@ -89,6 +111,22 @@ export const App = () => {
             </option>
           ))}
         </select>
+        <div className="views" role="group" aria-label="View">
+          {(
+            [
+              ["last", "Last pass"],
+              ["all", "All passes"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              className={view === id ? "active" : ""}
+              onClick={() => setView(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         {stats && (
           <span className="stats">
             {stats.modules} shader modules compiled, {stats.dispatches} passes
@@ -107,9 +145,26 @@ export const App = () => {
           />
         </section>
         <section className="output">
-          <div className="canvases">
+          <div className="passes" ref={passes} hidden={view !== "all"} />
+          <div className="canvases" hidden={view !== "last"}>
             <figure>
-              <canvas ref={image} width={256} height={256} />
+              <canvas
+                ref={image}
+                width={256}
+                height={256}
+                onPointerDown={(event) => {
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  point(event);
+                  mouse.current.down = true;
+                }}
+                onPointerMove={point}
+                onPointerUp={() => {
+                  mouse.current.down = false;
+                }}
+                onPointerCancel={() => {
+                  mouse.current.down = false;
+                }}
+              />
               <figcaption>What the last pass computed</figcaption>
             </figure>
             <figure>

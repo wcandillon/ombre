@@ -25,11 +25,13 @@ yarn lint
 `yarn workspace example dev` opens an editor next to a canvas.
 Each time you stop typing, the program is compiled and run again, every frame.
 The tabs under the picture show what the compiler made of it: the WGSL of each pass, and the JavaScript left on the CPU.
+"All passes" in the header shows every pass of a frame in a grid, with the range of each component it computed: numbers and vectors as colors, elements as one color per component. Click a pass to open its WGSL.
 
 The compiler needs TypeScript's type checker, so it runs in the dev server and not in the page.
 The playground only works with `dev`.
 
-A playground program exports `render(time)`.
+A playground program exports `render(time, mouse)`.
+`time` is in seconds. `mouse` is the pointer over the picture: `{ x, y, down }`, in the picture's pixels from the top left.
 It returns a pass, or `{ image, tiles }` to also see what each tile kept.
 
 ## The tests

@@ -14,6 +14,7 @@ const EXAMPLES: [id: string, frames: number][] = [
   ["reaction-diffusion", 120],
   ["jump-flood", 1],
   ["fluid", 90],
+  ["film", 60],
 ];
 
 test.each(EXAMPLES)("%s", async (id, frames) => {

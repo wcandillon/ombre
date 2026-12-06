@@ -1,6 +1,6 @@
 ---
 title: Examples
-description: The programs of the playground, from one closure to twenty-five passes per frame.
+description: The programs of the playground, from one closure to 4096 particles.
 ---
 
 Every example is one file in `apps/example/src/examples`.
@@ -99,3 +99,15 @@ for (let reach = N / 2; reach >= 1; reach /= 2) {
 
 `fluid.tsx`. Stable Fluids: the velocity carries itself along, a pressure is solved for in twenty passes, the velocity is corrected, then it carries the ink.
 Twenty-five passes per frame, written as five small functions.
+
+### Film membranes
+
+![Two shells of particles, colored by their directors](/images/examples/film.png)
+
+`film.tsx`. Forked from [Oriented-particle film membranes](https://compute.toys/view/3203), a Slang program on compute.toys.
+4096 particles, each with a position and a director, the normal of the film it belongs to. They keep their density, stay flat against their neighbors, and turn to agree with them: two shells bounce off each other, then weld.
+
+The Slang version rewrites a set of buffers in phases, inside one dispatch. Here, each phase is a pass that returns one field of every particle, in a grid of 64 by 64: eleven passes per frame, each looping over all the particles.
+Without atomics, the picture is a pass where each pixel looks for the nearest particle that covers it.
+
+Drag the picture to turn the camera: `render` gets the mouse, and the camera is computed on the CPU from it.

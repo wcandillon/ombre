@@ -1,6 +1,8 @@
 // What the page does with a program: have it compiled, load its CPU half, and
 // call its `render` every frame.
 
+import { paintPasses, type PassPicture } from "./passes";
+
 /** What the dev server answers to /compile. */
 export interface Compiled {
   /** The CPU half: an ES module. */
@@ -48,9 +50,25 @@ const getDevice = () =>
     return adapter.requestDevice();
   })());
 
+/** The pointer over the picture, in its pixels, from the top left. */
+export interface Mouse {
+  x: number;
+  y: number;
+  down: boolean;
+}
+
+/** Where the debug view draws every pass of a frame, and what a click on one does. */
+export interface Debug {
+  passes: HTMLElement;
+  pick: (kernel: number) => void;
+}
+
 export interface Program {
-  /** Draws one frame. Resolves once it is on the canvases. */
-  frame: (time: number) => Promise<void>;
+  /**
+   * Draws one frame. Resolves once it is on the canvases. With `debug`, every
+   * pass of the frame is read back and drawn, instead of the last one only.
+   */
+  frame: (time: number, mouse: Mouse, debug?: Debug) => Promise<void>;
   stats: () => Stats;
 }
 
@@ -131,11 +149,28 @@ export const loadProgram = async (
     URL.revokeObjectURL(url),
   );
   if (typeof program.render !== "function") {
-    throw new Error("a playground program exports `render(time)`");
+    throw new Error("a playground program exports `render(time, mouse)`");
   }
   return {
-    frame: async (time) => {
-      const out = program.render(time);
+    frame: async (time, mouse, debug) => {
+      const traced: { kernel: number; grid: PromiseLike<Result> }[] = [];
+      runtime.trace.passes = debug ? traced : undefined;
+      let out;
+      try {
+        out = program.render(time, { ...mouse });
+      } finally {
+        runtime.trace.passes = undefined;
+      }
+      if (debug) {
+        const passes: PassPicture[] = await Promise.all(
+          traced.map(async ({ kernel, grid }) => ({
+            kernel,
+            result: await grid,
+          })),
+        );
+        paintPasses(debug.passes, passes, debug.pick);
+        return;
+      }
       const grids: { image: PromiseLike<Result>; tiles?: PromiseLike<Result> } =
         isGrid(out) ? { image: out } : out;
       paint(image, await grids.image);

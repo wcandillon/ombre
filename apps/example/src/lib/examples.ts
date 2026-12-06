@@ -1,4 +1,5 @@
 import coneMarch from "../examples/cone-march.tsx?raw";
+import film from "../examples/film.tsx?raw";
 import fluid from "../examples/fluid.tsx?raw";
 import hello from "../examples/hello.tsx?raw";
 import jumpFlood from "../examples/jump-flood.tsx?raw";
@@ -41,4 +42,9 @@ export const examples: Example[] = [
     source: jumpFlood,
   },
   { id: "fluid", title: "Fluid: twenty-five passes per frame", source: fluid },
+  {
+    id: "film",
+    title: "Film membranes: 4096 particles, drag to orbit",
+    source: film,
+  },
 ];

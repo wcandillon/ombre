@@ -63,7 +63,7 @@ Both halves of every compiled program are written to `packages/retine/.retine/`.
 
 ## The examples
 
-Nine programs in [apps/example/src/examples](apps/example/src/examples), each one file:
+Ten programs in [apps/example/src/examples](apps/example/src/examples), each one file:
 
 | Example | What it shows |
 | --- | --- |
@@ -76,12 +76,13 @@ Nine programs in [apps/example/src/examples](apps/example/src/examples), each on
 | `reaction-diffusion` | Gray-Scott: twelve passes per frame, one kernel |
 | `jump-flood` | A Voronoi diagram by jump flooding: eight passes, one kernel |
 | `fluid` | Stable Fluids: twenty-five passes per frame |
+| `film` | Film membranes: 4096 oriented particles, eleven passes per frame, drag to orbit. Forked from [compute.toys/view/3203](https://compute.toys/view/3203) |
 
 The tests run every one of them and compare its picture to `packages/retine/snapshots/examples`.
 
 ## The playground
 
-The page posts the program to the dev server, which compiles it (the compiler needs TypeScript's type checker, so it runs in Node) and answers with both halves. The page loads the CPU half and calls its `render(time)` every frame.
+The page posts the program to the dev server, which compiles it (the compiler needs TypeScript's type checker, so it runs in Node) and answers with both halves. The page loads the CPU half and calls its `render(time, mouse)` every frame, with the pointer over the picture.
 
 It only works with `yarn workspace example dev`: there is no static build of it.
 

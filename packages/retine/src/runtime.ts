@@ -26,6 +26,19 @@ const gpu = (): GPUDevice => {
 /** Counters a test can read. */
 export const stats = { modules: 0, dispatches: 0 };
 
+/** A pass that ran: which kernel of its module, and what it computed. */
+export interface Traced {
+  kernel: number;
+  grid: Grid;
+}
+
+/**
+ * When `passes` is an array, every pass that runs is added to it: a debugger
+ * sets it before a frame and reads the passes back after. Holding a grid keeps
+ * its buffer from going to a later pass.
+ */
+export const trace: { passes?: Traced[] } = {};
+
 // --- Crossing: writing and reading values by their layout ---------------------
 
 /** A closure, on the CPU: which function, and what it captured. Nothing to call. */
@@ -324,6 +337,7 @@ const run = (
     then: (resolve, reject) => readBack().then(resolve, reject),
   };
   recycle.register(handle, out);
+  trace.passes?.push({ kernel: index, grid: handle });
   return handle;
 };
 
