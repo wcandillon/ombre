@@ -15,7 +15,7 @@ A Rétine program can cross two boundaries: the one between the CPU and the GPU,
 The compiler needs to know about each crossing statically, so each one has its own syntax.
 
 The first is the `"use gpu"` directive: it tells the compiler that a function runs on the GPU.
-[tsover](https://tsover.swmansion.com/) provides the operator overloading that GPU code can't do without (`p - c` on vectors), and the compiler translates these functions to WGSL.
+[tsover](https://tsover.swmansion.com/) provides the much needed operator overloading feature needed to write shaders in TypeScript.
 
 The second is JSX: an element such as `<Drawings drawings={tiled} />` is a component and its props, not called yet.
 A pass that returns one hands it to the next pass, which renders it.
@@ -42,10 +42,41 @@ const image = await compute([256, 256], (p) => {
 
 ## How It Works
 
-Code can't be sent to a GPU: a pipeline is compiled before anything runs.
-So the compiler reads the whole module ahead of time, with TypeScript's own type checker, and splits it in two.
+Rétine has its own compiler: [`compile()`](packages/retine/src/compiler.ts#L299), written against the TypeScript compiler API.
+The `typescript` package it imports is [tsover](https://github.com/software-mansion/tsover), a fork of TypeScript that adds operator overloading, installed under the name `typescript` (`"typescript": "npm:tsover@^5.9.11"`).
 
-**The CPU half** is your module as JavaScript, with everything meant for the GPU taken out:
+### Layouts come from types
+
+Every value that crosses to the GPU needs a layout: where each field sits in a buffer.
+
+| TypeScript | WGSL |
+| --- | --- |
+| `number` | `f32` |
+| `Vec2`, `Vec3`, `Vec4` | `vec2f`, `vec3f`, `vec4f` |
+| An object type | A struct, fields in order |
+| An array | A storage buffer |
+| A function type, such as `Shape` | A tagged union: a `kind`, then the captures of each function of that type in the module |
+| A JSX element | A tagged union: a `kind`, then the props of each component |
+
+From each of these, [`layout.ts`](packages/retine/src/layout.ts) computes sizes, alignments and offsets with WGSL's rules for storage buffers. A layout is plain JSON. Here is `Shape` in the tiles example, with `circle` as its only kind:
+
+```json
+{ "t": "union", "size": 24, "align": 8, "kinds": [
+  { "id": 1, "closure": 1, "offset": 8, "layout": { "t": "struct", "size": 16, "fields": [
+    { "name": "c", "offset": 0, "layout": { "t": "vec2f" } },
+    { "name": "r", "offset": 8, "layout": { "t": "f32" } }
+  ] } }
+] }
+```
+
+The runtime never sees a type. It [writes](packages/retine/src/runtime.ts#L53) what the CPU captured with a `DataView`, following these layouts, and [reads](packages/retine/src/runtime.ts#L104) back what a pass computed the same way.
+
+### From one module to two halves
+
+1. **[Type check](packages/retine/src/compiler.ts#L304-L351).** The compiler creates a program with tsover's `ts.createProgram`. [`language.ts`](packages/retine/src/language.ts#L8-L22) declares the operators of the vector types (`Symbol.operatorMinus`...), so `p - c` type checks as a `Vec2`. Any type error stops the compilation.
+2. **[Collect](packages/retine/src/compiler.ts#L551-L630).** One walk over the syntax tree finds three things: calls to `compute` (each one is a pass), `"use gpu"` functions at the top of the module (functions and components), and `"use gpu"` functions inside a CPU function (closures). A closure gets its type from where it is used (`Shape`, the return type of `circle`). Its [captures](packages/retine/src/compiler.ts#L496-L528) come from resolving each identifier to its symbol: whatever is declared outside the closure but inside the function around it is captured. Module constants are pasted into the shader instead.
+3. **[Write the WGSL of each pass](packages/retine/src/compiler.ts#L1473-L1611).** Starting from the kernel, the compiler walks the body [statement](packages/retine/src/compiler.ts#L1284) by statement and writes WGSL text, each [expression](packages/retine/src/compiler.ts#L862) carrying its GPU type. A [function](packages/retine/src/compiler.ts#L1014-L1045) is compiled the first time it is called, once per set of argument types: `Drawings` gets one version for the whole scene and one for the filtered list of a tile. So each module only holds what its kernel can reach. A [call to a closure](packages/retine/src/compiler.ts#L1047-L1097) becomes a `switch` on its kind. What the kernel captured is sorted: arrays become storage buffers, the results of earlier passes are bound as they are, and everything else goes into one `Values` struct.
+4. **[Write the JavaScript](packages/retine/src/compiler.ts#L1613-L1682).** TypeScript emits the same module, with a transformer that runs before its own. It replaces every closure with the record of what it captured, every GPU-only function with a placeholder, and every `compute` with the number of its pass. The manifest, the WGSL and the layouts of every pass, goes at the top:
 
 ```js
 const __gpu = __register({ kernels: [/* the WGSL and the layouts of each pass */] });
@@ -57,31 +88,39 @@ const tiles = __gpu.compute(0, { drawings }, [16, 16]);
 const image = await __gpu.compute(1, { tiles }, [256, 256]);
 ```
 
-- A closure becomes a record: which function it is, and what it captured. Calling `circle` on the CPU runs none of its body.
-- A component becomes a placeholder: it only exists on the GPU.
-- A call to `compute` becomes the number of a pass, with what its kernel captured.
+Calling `circle` on the CPU runs none of its body: it returns `{ $closure: 1, captures: { c, r } }`.
+When a pass runs, the runtime writes that record into a buffer as kind `1` of `Shape`. On the GPU, `shape(p)` switches on that kind and calls the body of `circle` with `c` and `r`.
 
-**The GPU half** is one WGSL module per pass. Each one holds the kernel, the components the pass renders, the closures it can call, and nothing else.
+Two things follow from this design:
 
-Closures and elements are values on the GPU too:
+- Changing the scene is new data. A new circle is uploaded; only a new kind of shape needs a new shader.
+- The compiler needs TypeScript's type checker, so it runs in Node, ahead of time. The playground posts each program to its dev server for that reason.
 
-- A function type such as `Shape` becomes a record: a kind, then the captures of each kind. Calling `shape(p)` is a `switch` on that kind. A new circle is new data; a new kind of shape is a new case, and so a new shader.
-- An element becomes a record of the same form: which component, then its props. When a kernel returns an element, the pass calls that component once per cell. If the component returns another element, the pass writes it to a buffer instead, for a later pass to render.
+## In your app
 
-That is how the two passes above work. The first renders `<Tile>` 16 × 16 times and keeps the `<Drawings>` element each tile returns, with the indices of the drawings it kept.
-The second reads the element of its tile with `tiles.at(p / 16)` and renders it per pixel, over a short list.
-Nothing is read back to the CPU in between, and the second pass binds the very scene buffer the first one uploaded.
+The bundler plugin compiles programs when your app is built, with Vite, Rollup, Rolldown, esbuild, webpack, Rspack or Farm:
 
-**Layouts come from types.** Everything that crosses needs a layout: where each field sits in a buffer.
-The compiler derives it from the TypeScript type (`number` is an `f32`, `Vec2` a `vec2f`, an object a struct), so it is never written twice.
-The runtime never sees your types: the compiler hands it one manifest per module, the WGSL of each pass and the layouts to follow when writing what a pass captured and reading what it computed.
+```ts
+// vite.config.ts
+import { defineConfig } from "vite";
+import { vite as retine } from "retine/unplugin";
 
-See [How it compiles](apps/docs/content/docs/compiler.mdx) for the details.
+export default defineConfig({ plugins: [retine()] });
+```
+
+A program is one file, and the plugin compiles a file when:
+
+- it is named `*.gpu.ts` or `*.gpu.tsx`, or
+- it imports from `retine` and has a `"use gpu"` directive. The import is required because TypeGPU uses the same directive.
+
+Everything a program's passes run (its components and closures) is declared in that file. Other modules import what it exports and stay untouched.
+For `p - c` to type-check in your editor, use tsover as your TypeScript (`"typescript": "npm:tsover@^5.9.11"`). If the rest of your app uses React's JSX, start a program with `/** @jsxImportSource retine */`.
 
 ## The package
 
 - `src/language.ts`: what a program imports. Types, constructors, and stand-ins for what only the GPU does.
 - `src/compiler.ts`: reads a module with TypeScript's type checker and splits it in two: JavaScript for the CPU, one WGSL module per pass for the GPU.
+- `src/unplugin.ts`: the bundler plugin. It picks the files that are programs and hands each one to the compiler.
 - `src/runtime.ts`: what the CPU half calls. It uploads what a pass captured and reads what it computed, following the layouts the compiler gives it.
 - `src/__tests__`: programs (`fixtures/`) compiled and run on a real GPU. Pictures are compared to `snapshots/`.
 

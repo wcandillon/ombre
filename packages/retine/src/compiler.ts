@@ -279,6 +279,8 @@ export interface Compiled {
   /** The CPU half: an ES module. */
   js: string;
   manifest: Manifest;
+  /** The modules of the program it was compiled from, its own included: what a bundler watches. */
+  inputs: string[];
 }
 
 export interface CompileOptions {
@@ -287,6 +289,11 @@ export interface CompileOptions {
    * a URL where nothing resolves bare names (a module loaded from a blob).
    */
   runtime?: string;
+  /**
+   * The text of the module, when it is not the one on disk: what a bundler
+   * hands a plugin. The modules it imports are still read from disk.
+   */
+  source?: string;
 }
 
 /** Where this package is: a program's types are read from here, whatever it resolves to elsewhere. */
@@ -301,7 +308,7 @@ export const compile = (
   options: CompileOptions = {},
 ): Compiled => {
   const runtime = options.runtime ?? MODULE;
-  const program = ts.createProgram([file], {
+  const compilerOptions: ts.CompilerOptions = {
     target: ts.ScriptTarget.ES2022,
     module: ts.ModuleKind.ESNext,
     moduleResolution: ts.ModuleResolutionKind.Bundler,
@@ -315,7 +322,20 @@ export const compile = (
       [MODULE]: [entry("index")],
       [`${MODULE}/jsx-runtime`]: [entry("jsx-runtime")],
     },
-  });
+  };
+  const compilerHost = ts.createCompilerHost(compilerOptions);
+  if (options.source !== undefined) {
+    const text = options.source;
+    const isEntry = (name: string) => path.resolve(name) === path.resolve(file);
+    const { getSourceFile, readFile, fileExists } = compilerHost;
+    compilerHost.getSourceFile = (name, version, ...rest) =>
+      isEntry(name)
+        ? ts.createSourceFile(name, text, version, true)
+        : getSourceFile(name, version, ...rest);
+    compilerHost.readFile = (name) => (isEntry(name) ? text : readFile(name));
+    compilerHost.fileExists = (name) => isEntry(name) || fileExists(name);
+  }
+  const program = ts.createProgram([file], compilerOptions, compilerHost);
   const checker = program.getTypeChecker();
   const source = program.getSourceFile(file);
   if (!source) {
@@ -1678,5 +1698,14 @@ export const compile = (
     `import { register as __register } from ${JSON.stringify(runtime)};`,
     `const __gpu = __register(${JSON.stringify(manifest)});`,
   ];
-  return { js: `${header.join("\n")}\n${js}`, manifest };
+  const inputs = program
+    .getSourceFiles()
+    .filter(
+      (input) =>
+        !program.isSourceFileDefaultLibrary(input) &&
+        !program.isSourceFileFromExternalLibrary(input) &&
+        path.dirname(path.resolve(input.fileName)) !== here,
+    )
+    .map((input) => path.resolve(input.fileName));
+  return { js: `${header.join("\n")}\n${js}`, manifest, inputs };
 };

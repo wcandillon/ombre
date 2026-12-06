@@ -11246,6 +11246,7 @@ __metadata:
     tsover-runtime: "npm:^0.0.7"
     tsup: "npm:^8.3.5"
     typescript: "npm:tsover@^5.9.11"
+    unplugin: "npm:^2.3.11"
     webgpu: "npm:0.6.2"
   languageName: unknown
   linkType: soft
@@ -12619,7 +12620,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"unplugin@npm:^2.0.0":
+"unplugin@npm:^2.0.0, unplugin@npm:^2.3.11":
   version: 2.3.11
   resolution: "unplugin@npm:2.3.11"
   dependencies:

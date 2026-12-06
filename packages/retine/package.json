@@ -34,6 +34,16 @@
         "types": "./dist/compiler.d.ts",
         "default": "./dist/compiler.js"
       }
+    },
+    "./unplugin": {
+      "import": {
+        "types": "./dist/unplugin.d.mts",
+        "default": "./dist/unplugin.mjs"
+      },
+      "require": {
+        "types": "./dist/unplugin.d.ts",
+        "default": "./dist/unplugin.js"
+      }
     }
   },
   "files": [
@@ -51,7 +61,8 @@
   },
   "dependencies": {
     "tsover-runtime": "^0.0.7",
-    "typescript": "npm:tsover@^5.9.11"
+    "typescript": "npm:tsover@^5.9.11",
+    "unplugin": "^2.3.11"
   },
   "devDependencies": {
     "@babel/core": "^7.28.0",

@@ -67,7 +67,44 @@ const adapter = await navigator.gpu.requestAdapter();
 configure({ device: await adapter!.requestDevice() });
 ```
 
+## In your app
+
+The bundler plugin compiles programs when your app is built. It works with Vite, Rollup, Rolldown, esbuild, webpack, Rspack and Farm:
+
+```ts
+// vite.config.ts
+import { defineConfig } from "vite";
+import { vite as retine } from "retine/unplugin";
+
+export default defineConfig({ plugins: [retine()] });
+```
+
+A program is one file. The plugin compiles a file when:
+
+- it is named `*.gpu.ts` or `*.gpu.tsx`, or
+- it imports from `retine` and has a `"use gpu"` directive. The import is required: TypeGPU uses the same directive.
+
+The components and closures a program's passes run are declared in that file. Other modules import what it exports, and the plugin leaves them as they are.
+Files in `node_modules` are never compiled. `include` and `exclude` take regular expressions to narrow the search further:
+
+```ts
+retine({ exclude: /\.test\.tsx?$/ });
+```
+
+The plugin runs before the other plugins, while the types are still there: the compiler reads them.
+When a program takes a type from another module, the plugin asks the bundler to watch that module too: its layouts may change with it.
+
+For `p - c` to type-check in your editor, use tsover as your TypeScript:
+
+```json
+{ "devDependencies": { "typescript": "npm:tsover@^5.9.11" } }
+```
+
+If the rest of your app uses React's JSX, start each program with `/** @jsxImportSource retine */`.
+
 ## Compiling a program
+
+The plugin calls the compiler. It can also be called directly:
 
 ```ts
 import { compile } from "retine/compiler";

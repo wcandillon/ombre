@@ -3,6 +3,7 @@
 // pass. On the CPU, only the constructors do something.
 
 // Declares the symbols operators are overloaded with (Symbol.operatorPlus...).
+// The bundled declarations drop this import: tsup.config.ts adds it back.
 import type {} from "tsover-runtime";
 
 import type { JSX } from "./jsx-runtime";
