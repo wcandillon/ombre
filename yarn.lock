@@ -5829,16 +5829,19 @@ __metadata:
     "@types/node": "npm:^22.13.9"
     "@types/react": "npm:^19.3.0"
     "@types/react-dom": "npm:^19.3.0"
+    "@webgpu/types": "npm:^0.1.55"
     eslint: "npm:9.35.0"
     eslint-config-react-native-wcandillon: "npm:4.0.1"
     fumadocs-core: "npm:16.19.7"
     fumadocs-mdx: "npm:15.6.4"
     fumadocs-ui: "npm:@fumadocs/base-ui@16.19.7"
+    jiti: "npm:^2.7.0"
     lucide-react: "npm:^1.82.0"
     next: "npm:16.4.6"
     postcss: "npm:^8.5.33"
     react: "npm:^19.3.1"
     react-dom: "npm:^19.3.1"
+    retine: "workspace:^"
     serve: "npm:^14.2.7"
     tailwindcss: "npm:^4.3.5"
     typescript: "npm:tsover@^5.9.11"
@@ -11225,7 +11228,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"retine@workspace:*, retine@workspace:packages/retine":
+"retine@workspace:*, retine@workspace:^, retine@workspace:packages/retine":
   version: 0.0.0-use.local
   resolution: "retine@workspace:packages/retine"
   dependencies:

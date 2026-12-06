@@ -20,6 +20,7 @@ const EXAMPLES: [id: string, frames: number][] = [
   ["primitives", 1],
   ["buddhabrot", 30],
   ["black-hole", 600],
+  ["iris", 1],
 ];
 
 test.each(EXAMPLES)("%s", async (id, frames) => {

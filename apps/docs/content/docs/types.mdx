@@ -1,0 +1,57 @@
+---
+title: Types
+description: What can cross to the GPU, and how the compiler lays it out from your types.
+---
+
+Every value that crosses to the GPU needs a layout: where each field sits in a buffer.
+You never write one: the compiler derives it from your TypeScript types.
+
+| TypeScript | WGSL |
+| --- | --- |
+| `number` | `f32` |
+| `Vec2`, `Vec3`, `Vec4` | `vec2f`, `vec3f`, `vec4f` |
+| An object type | A struct, fields in order |
+| A tuple, such as `[Vec2, Vec2, Vec2]` | A fixed-size array, `array<vec2f, 3>`, stored inline |
+| An array, `T[]` | A storage buffer of any length |
+| A function type, such as `Shape` | A tagged union: a `kind`, then the captures of each function of that type in the module |
+| A JSX element | A tagged union: a `kind`, then the props of each component |
+
+## Tuples and arrays
+
+A tuple has a length the type knows. It is stored inline, inside the struct, the closure or the pass that holds it, so it costs no buffer of its own:
+
+```tsx
+type Triangle = [Vec2, Vec2, Vec2];
+
+const triangle = ({ points }: { points: Triangle }): Shape => (p) => {
+  "use gpu";
+  const [a, b, c] = points;
+  // ...
+};
+```
+
+An array can be as long as you like, so it is uploaded as a storage buffer.
+Which buffer it is, is known when compiling: it takes no room inside a value.
+
+## Lists
+
+`filter` on the GPU returns a view: a count and up to 16 indices into the buffer of the array.
+A view is small and has a fixed size, so it can be a prop of an element and travel to the next pass.
+
+A component is compiled once per kind of array it receives.
+That is why the same `Drawings` works for the whole scene and for the list of a tile.
+
+## Closures and elements
+
+A function type, such as `type Shape = (p: Vec2) => number`, has as many kinds as the module has closures of that type.
+A value of it is a kind, then the captures of that kind:
+
+```tsx
+const circle = ({ c, r }: { c: Vec2; r: number }): Shape => ...  // kind 1: c, r
+const box = ({ c, size }: { c: Vec2; size: Vec2 }): Shape => ... // kind 2: c, size
+```
+
+On the GPU, calling a `Shape` is a `switch` on its kind.
+The kinds are known when compiling: a new kind of shape is a new shader, a new circle is new data.
+
+An element works the same way: a kind per component, then its props.

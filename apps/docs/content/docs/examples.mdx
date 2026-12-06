@@ -16,6 +16,13 @@ The tests run them all on the GPU and compare their pictures to the ones on this
 
 `hello.tsx`. A circle and a gradient, each a closure made on the CPU, called once per pixel.
 
+### Iris
+
+![A blue and amber iris around a black pupil](/images/examples/iris.png)
+
+`iris.tsx`. The eye on the home page of this site. The gaze is computed on the CPU, from the pointer; the eye is drawn in one pass, in polar coordinates around the pupil.
+Fibers are waves along the angle, and the colors go from amber at the pupil to blue at the rim.
+
 ### Ray marching
 
 ![Two spheres and a box on a floor](/images/examples/raymarch.png)

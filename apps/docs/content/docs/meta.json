@@ -3,13 +3,16 @@
   "pages": [
     "---Getting Started---",
     "intro",
-    "running",
+    "installation",
+    "playground",
     "examples",
     "---The Language---",
     "closures",
     "components",
+    "types",
+    "limits",
     "---Under the Hood---",
-    "compiler",
-    "limits"
+    "architecture",
+    "development"
   ]
 }
