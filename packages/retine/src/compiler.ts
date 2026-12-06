@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
 import {
+  arrayLayout,
   primitive,
   structLayout,
   unionLayout,
@@ -38,6 +39,7 @@ type GType =
   | ClosureType
   | ElementType
   | ListType
+  | TupleType
   | GridType;
 
 interface Field {
@@ -95,6 +97,13 @@ interface ListType {
   view: boolean;
 }
 
+/** A tuple: a fixed number of items, held in place like the fields of a struct. */
+interface TupleType {
+  k: "array";
+  elem: GType;
+  length: number;
+}
+
 /** What an earlier pass computed. `size` is where the pass reading it finds its size. */
 interface GridType {
   k: "grid";
@@ -127,6 +136,8 @@ const typeKey = (t: GType): string => {
       return t.name;
     case "list":
       return `list(${t.base},${t.view ? "view" : "all"},${typeKey(t.elem)})`;
+    case "array":
+      return `array(${typeKey(t.elem)},${t.length})`;
     case "grid":
       return `grid(${t.global})`;
     default:
@@ -180,6 +191,9 @@ const layoutOf = (t: GType): Layout => {
       if (t.view) {
         return viewLayout(CAPACITY);
       }
+      break;
+    case "array":
+      return arrayLayout(layoutOf(t.elem), t.length);
   }
   throw new Error(`a value of type ${typeKey(t)} cannot be put in a buffer`);
 };
@@ -458,6 +472,29 @@ export const compile = (
       const [elem] = checker.getTypeArguments(type as ts.TypeReference);
       return { k: "list", elem: fromTs(elem, at), base: "", view: false };
     }
+    if (checker.isTupleType(type)) {
+      // A WGSL array of a fixed length: every item has the same type.
+      const tuple = (type as ts.TupleTypeReference).target;
+      const text = checker.typeToString(type);
+      if (tuple.combinedFlags & ts.ElementFlags.NonRequired) {
+        return fail(at, `the tuple ${text} has optional or rest items`);
+      }
+      const items = checker
+        .getTypeArguments(type as ts.TypeReference)
+        .slice(0, tuple.fixedLength)
+        .map((item) => fromTs(item, at));
+      if (items.length === 0) {
+        return fail(at, "an empty tuple has no place on the GPU");
+      }
+      const [elem] = items;
+      if (items.some((item) => typeKey(item) !== typeKey(elem))) {
+        return fail(at, `the items of ${text} are not all of one type`);
+      }
+      if (!stored(elem) || elem.k === "bool") {
+        return fail(at, `a tuple cannot hold a ${typeKey(elem)}`);
+      }
+      return { k: "array", elem, length: items.length };
+    }
     const text = checker.typeToString(type);
     const [signature] = type.getCallSignatures();
     if (signature) {
@@ -705,6 +742,9 @@ export const compile = (
           );
           return "View";
         }
+        break;
+      case "array":
+        return `array<${typeName(m, t.elem)}, ${t.length}>`;
     }
     throw new Error(`no WGSL type for ${typeKey(t)}`);
   };
@@ -752,7 +792,23 @@ export const compile = (
       return;
     }
     if (ts.isArrayBindingPattern(name)) {
-      return fail(name, "array patterns are not supported");
+      const t = value.type;
+      if (t.k !== "array") {
+        return fail(name, "an array pattern takes the items of a tuple");
+      }
+      name.elements.forEach((element, i) => {
+        if (ts.isOmittedExpression(element)) {
+          return;
+        }
+        if (element.dotDotDotToken) {
+          return fail(element, "a rest pattern is not supported");
+        }
+        bind(scope, element.name, {
+          code: `${value.code}[${i}]`,
+          type: t.elem,
+        });
+      });
+      return;
     }
     for (const element of name.elements) {
       bind(
@@ -785,6 +841,10 @@ export const compile = (
     }
     if (t.k === "grid" && name === "size") {
       return { code: t.size, type: VEC2 };
+    }
+    if (t.k === "array" && name === "length") {
+      // Known when compiling.
+      return { code: number(t.length), type: F32 };
     }
     if (t.k === "list" && name === "length") {
       return {
@@ -937,6 +997,9 @@ export const compile = (
       }
       return member(node, expr(cx, node.expression), node.name.text);
     }
+    if (ts.isElementAccessExpression(node)) {
+      return indexed(cx, node);
+    }
     if (ts.isCallExpression(node)) {
       return call(cx, node);
     }
@@ -944,6 +1007,20 @@ export const compile = (
       return element(cx, node);
     }
     return fail(node, "this expression is not supported on the GPU");
+  };
+
+  /** `t[i]` on a tuple. A whole number known when compiling is pasted in. */
+  const indexed = (cx: Cx, node: ts.ElementAccessExpression): Value => {
+    const tuple = expr(cx, node.expression);
+    if (tuple.type.k !== "array") {
+      return fail(node, `cannot index a ${typeKey(tuple.type)}`);
+    }
+    const known = knownNumber(node.argumentExpression);
+    const index =
+      known !== undefined && Number.isInteger(known) && known >= 0
+        ? `${known}`
+        : `u32(${expr(cx, node.argumentExpression).code})`;
+    return { code: `${tuple.code}[${index}]`, type: tuple.type.elem };
   };
 
   const variable = (cx: Cx, node: ts.Identifier): Value => {
@@ -1425,8 +1502,26 @@ export const compile = (
       const [declaration] = ts.isVariableDeclarationList(node.initializer)
         ? node.initializer.declarations
         : [];
-      if (list.type.k !== "list" || !declaration) {
+      if (!declaration || (list.type.k !== "list" && list.type.k !== "array")) {
         return fail(node, "for...of loops over an array, with const");
+      }
+      if (list.type.k === "array") {
+        // A tuple: its items are read in place, its length is known.
+        let tuple = list.code;
+        if (!/^[A-Za-z_][A-Za-z0-9_.]*$/.test(tuple)) {
+          tuple = cx.m.fresh("_tuple");
+          emit(cx, `let ${tuple} = ${list.code};`);
+        }
+        const i = cx.m.fresh("_i");
+        emit(cx, `for (var ${i} = 0u; ${i} < ${list.type.length}u; ${i}++) {`);
+        const inner: Cx = { ...cx, scope: new Scope(cx.scope) };
+        bind(inner.scope, declaration.name, {
+          code: `${tuple}[${i}]`,
+          type: list.type.elem,
+        });
+        block(inner, node.statement);
+        emit(cx, "}");
+        return;
       }
       forEach(cx, list, (inner, item) => {
         bind(inner.scope, declaration.name, item);

@@ -13,6 +13,7 @@ Rétine supports what its examples and tests use, and little more.
 - **Vectors:** `Vec2`, `Vec3`, `Vec4`, with their constructors and swizzles.
 - **Built-ins:** the usual ones of WGSL (`length`, `dot`, `normalize`, `mix`, `clamp`, `smoothstep`, `sin`, `exp`...), and `mod`.
 - **Arrays:** `for...of`, `filter` with a one-expression arrow, and `length`.
+- **Tuples:** `[number, number]`, `[Vec2, Vec2]`... become a WGSL `array<T, N>`, held in place. Their items have one type. They are read with `t[i]`, `const [a, b] = t`, `for...of` and `length`.
 - **No objects made on the GPU.** A function returns a number, a vector or an element.
 - **One module.** A program cannot import another program.
 
@@ -33,7 +34,7 @@ A real version would count first, then allocate, in two dispatches.
 
 ## Closures and elements
 
-- A closure is made on the CPU. It cannot capture an array.
+- A closure is made on the CPU. It cannot capture an array, only a tuple.
 - An element is made on the GPU. JSX in CPU code is refused.
 - The kinds of a closure type are closed when compiling: a new kind is a new shader.
 

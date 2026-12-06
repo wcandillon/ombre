@@ -96,6 +96,13 @@ const write = (
       write(view, at + kind.offset, kind.layout, closure.captures);
       return;
     }
+    case "array": {
+      const step = stride(layout.element);
+      for (let i = 0; i < layout.length; i++) {
+        write(view, at + i * step, layout.element, value[i]);
+      }
+      return;
+    }
     case "view":
       throw new Error("a filtered list is made on the GPU");
   }
@@ -142,6 +149,12 @@ const read = (view: DataView, at: number, layout: Layout): unknown => {
       return kind.component
         ? { component: kind.component, props: captured }
         : { $closure: kind.closure, captures: captured };
+    }
+    case "array": {
+      const step = stride(layout.element);
+      return Array.from({ length: layout.length }, (_, i) =>
+        read(view, at + i * step, layout.element),
+      );
     }
     case "view": {
       const count = Math.min(view.getUint32(at, true), layout.capacity);

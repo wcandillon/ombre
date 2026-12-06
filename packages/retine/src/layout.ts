@@ -17,7 +17,15 @@ export type Layout =
   /** A closure or an element: which code (`kind`, a u32 at offset 0) and, for each kind, what it captured. */
   | { t: "union"; size: number; align: number; kinds: UnionKind[] }
   /** A list of indices into another buffer: a count, then `capacity` u32. */
-  | { t: "view"; size: number; align: number; capacity: number };
+  | { t: "view"; size: number; align: number; capacity: number }
+  /** A tuple: `length` items in place, one stride apart. */
+  | {
+      t: "array";
+      size: number;
+      align: number;
+      length: number;
+      element: Layout;
+    };
 
 export interface UnionKind {
   /** The value of `kind` in the buffer; 0 is "nothing". */
@@ -88,6 +96,14 @@ export const viewLayout = (capacity: number): Layout => ({
 
 /** The distance between two elements of an array of this layout. */
 export const stride = (layout: Layout) => roundUp(layout.size, layout.align);
+
+export const arrayLayout = (element: Layout, length: number): Layout => ({
+  t: "array",
+  size: stride(element) * length,
+  align: element.align,
+  length,
+  element,
+});
 
 /** One pass, as the compiler hands it to the runtime. */
 export interface Kernel {
