@@ -30,7 +30,7 @@ yarn lint
 The compiler is written against the TypeScript compiler API.
 The `typescript` package it imports is [tsover](https://github.com/software-mansion/tsover), a fork of TypeScript that adds operator overloading, installed under the name `typescript` (`"typescript": "npm:tsover@^5.9.11"`).
 
-What the compiler does to a module, and what each type becomes, is in the documentation: [Compiler](https://wcandillon.github.io/retine/docs/compiler).
+What the compiler does to a module, and what each type becomes, is in the documentation: [Compiler](https://wcandillon.github.io/retine/docs/compiler) and [Types](https://wcandillon.github.io/retine/docs/types).
 
 ## The tests
 

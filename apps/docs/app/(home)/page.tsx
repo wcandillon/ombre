@@ -55,7 +55,7 @@ export default function HomePage() {
           </p>
           <div className="flex flex-row flex-wrap justify-center gap-3">
             <Link
-              href="/docs/intro"
+              href="/docs/hello-world"
               className={`${button} border-transparent bg-fd-primary text-fd-primary-foreground`}
             >
               Read the docs

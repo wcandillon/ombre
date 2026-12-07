@@ -22,7 +22,7 @@ This page lists what exists today, then what could be built on it.
 
 The compiler splits a module into two plain files.
 The CPU half is JavaScript: a closure is a record of what it captured, and a pass is a call to the runtime with its number.
-The GPU half, the manifest, is the WGSL of each pass and the [layouts](./compiler.mdx#the-manifest) of what it reads and writes, as JSON.
+The GPU half, the [manifest](./manifest.mdx#the-manifest), is the WGSL of each pass and the layouts of what it reads and writes, as JSON.
 
 The runtime knows nothing else about a program.
 It writes the captures with a `DataView`, following the layouts, dispatches, and reads the results the same way.
@@ -46,7 +46,7 @@ When the GPU refuses a pass, the error names the pass and prints its WGSL with l
 
 Nothing is hidden in the runtime: the two halves are the program.
 
-- The [playground](./playground.mdx) shows the WGSL of each pass and the JavaScript left on the CPU, next to the picture.
+- The [playground](./hello-world.mdx#try-it-in-the-playground) shows the WGSL of each pass and the JavaScript left on the CPU, next to the picture.
 - The tests write both halves of every program they compile to `packages/retine/.retine/`: `tiles.mjs`, `tiles.pass0.wgsl`, `tiles.pass1.wgsl`.
 
 ### Captures are plain data

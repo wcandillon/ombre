@@ -1,12 +1,44 @@
 ---
 title: Compiler
-description: How a module becomes two halves, and what each TypeScript type becomes on the GPU.
+description: How programs are compiled when your app is built, and what the compiler makes of a module.
 ---
 
 The compiler reads a module with TypeScript's type checker and splits it in two: JavaScript for the CPU, and one WGSL module per pass for the GPU.
 
-Whatever crosses from one half to the other needs a layout: where each field sits in a buffer.
-You never write one. The compiler derives it from the types of your program, and hands the same answer to both halves.
+It runs ahead of time, in Node, when your app is built.
+What it outputs is static, and needs neither Node nor TypeScript: nothing is compiled while the app runs.
+
+## The bundler plugin
+
+The plugin calls the compiler when the bundler loads a program:
+
+```ts
+// vite.config.ts
+import { defineConfig } from "vite";
+import { vite as retine } from "retine/unplugin";
+
+export default defineConfig({ plugins: [retine()] });
+```
+
+`retine/unplugin` has one export per bundler: `vite`, `rollup`, `rolldown`, `esbuild`, `webpack`, `rspack` and `farm`.
+The plugin runs before the others, which would strip the types the compiler reads.
+
+### Which files are compiled
+
+A program is one file. The plugin compiles a file when:
+
+- it is named `*.gpu.ts` or `*.gpu.tsx`, or
+- it imports from `retine` and has a `"use gpu"` directive. The import is required: TypeGPU uses the same directive.
+
+The components and closures a program's passes run are declared in that file. Other modules import what it exports, and the plugin leaves them as they are.
+Files in `node_modules` are never compiled. `include` and `exclude` take regular expressions to narrow the search further:
+
+```ts
+retine({ exclude: /\.test\.tsx?$/ });
+```
+
+A program can take its types from other modules.
+The plugin watches them: when one changes, the layouts may change too, and the program is compiled again.
 
 ## From one module to two halves
 
@@ -30,533 +62,65 @@ const image = await __gpu.compute(1, { tiles }, [256, 256]);
 The object given to `__register` is the manifest: for each pass, its WGSL and the layouts of what it reads and writes.
 The runtime never sees a type. It writes what the CPU captured by following these layouts, and reads back what a pass computed the same way.
 
-The [playground](./playground.mdx) shows both halves of every example.
+The [playground](./hello-world.mdx#try-it-in-the-playground) shows both halves of every example.
 
-## Type mappings
+## Layouts come from types
 
-| TypeScript | WGSL | Size | Alignment |
-| --- | --- | --- | --- |
-| `number` | `f32` | 4 | 4 |
-| `u32`, `i32` | `u32`, `i32` | 4 | 4 |
-| `boolean` | `bool` | On the GPU only | |
-| `Vec2` | `vec2f` | 8 | 8 |
-| `Vec3` | `vec3f` | 12 | 16 |
-| `Vec4` | `vec4f` | 16 | 16 |
-| An object type | A struct, fields in order | Its fields, padded | The largest of its fields |
-| A tuple, `[T, T, T]` | `array<T, 3>`, stored inline | 3 strides of `T` | That of `T` |
-| An array, `T[]` | A storage buffer, `array<T>` | None where it is held | |
-| A filtered array | `View`: a count and 16 indices | 68 | 4 |
-| A function type, such as `Shape` | A struct: a `kind`, then the captures of each kind | All its kinds | The largest of its kinds |
-| A JSX element | A struct: a `kind`, then the props of each component | All its kinds | The largest of its kinds |
-| `Grid<T>` | A storage buffer, `array<T>` | None where it is held | |
+Whatever crosses from one half to the other needs a layout: where each field sits in a buffer.
+You never write one. The compiler derives it from the types of your program, and hands the same answer to both halves.
 
-Sizes and alignments are in bytes. They are [WGSL's own](https://www.w3.org/TR/WGSL/#alignment-and-size), for a storage buffer:
+```tsx
+const circle = ({ c, r }: { c: Vec2; r: number }): Shape => (p) => {
+  "use gpu";
+  return length(p - c) - r;
+};
+```
 
-- a field starts at the next multiple of its alignment,
-- a struct is aligned like its most aligned field, and its size is rounded up to that,
-- the items of an array are one stride apart: the size of an item, rounded up to its alignment.
+`{ c: Vec2; r: number }` is written once. On the GPU, it is a struct:
 
-Anything else is refused when compiling, with the place in your program: a `string`, or an optional property.
+```wgsl
+struct Shape_1 {
+  c: vec2f,
+  r: f32,
+}
+```
+
+On the CPU, it is two offsets the runtime writes at: 0 for `c`, 8 for `r`.
+[Types](./types.mdx) has what each TypeScript type becomes.
+
+## What the compiler refuses
+
+The language is a part of TypeScript: see [Limits](./limits.mdx).
+What the compiler refuses carries the place in your program, `file:line:col`, then the first line of the code it refused:
+
+```
+/path/to/scene.tsx:5:5 this statement is not supported on the GPU
+  try {} finally {}
+```
+
+A type that has no layout is refused the same way: a `string`, or an optional property.
 
 ```
 scene.tsx:12:5 the type string has no place on the GPU
 ```
 
-The rest of this page takes each row in turn.
+With the plugin, the bundler reports them as it reports any error of the build.
 
-## Numbers
+## Without a bundler
 
-A `number` is an `f32`. Name an integer type to get an integer:
-
-```tsx
-import { u32, f32 } from "retine";
-
-const hash = (x: u32): u32 => {
-  "use gpu";
-  const state = x * 747796405 + 2891336453;
-  const word = ((state >> ((state >> 28) + 4)) ^ state) * 277803737;
-  return (word >> 22) ^ word;
-};
-
-const noise = f32(hash(u32(p.x))) / 4294967295;
-```
-
-On the CPU, a `u32` is a number, and any number can be passed for one.
-On the GPU, a number written in the program takes the type of what it meets: `x * 747796405` is a `u32` product.
-Anything else is converted, with `u32()`, `i32()` or `f32()`: an `f32` and a `u32` are never mixed silently.
-
-The same three functions exist on the CPU, where they round as the GPU does: `u32()` and `i32()` drop the fraction and clamp to their range, `f32()` rounds to single precision.
-
-### Booleans
-
-A `boolean` is a `bool`: the result of a comparison, a parameter, what a function returns.
-It lives on the GPU only. It has no layout in a buffer, so it cannot be captured, held by an object that crosses, or kept by a pass.
-Send a number, and compare it on the GPU.
-
-## Vectors
-
-`Vec2`, `Vec3` and `Vec4` are `vec2f`, `vec3f` and `vec4f`.
-On the CPU, a vector is a plain object: `vec2(128, 96)` is `{ x: 128, y: 96 }`. The operators only exist in compiled code.
-In a buffer, it is its components as floats, one after the other.
-
-A `vec3f` takes 12 bytes and is aligned like a `vec4f`, on 16.
-The 4 bytes after it are free: the next field can sit there if it is a number.
-
-## Objects
-
-An object type is a struct, with the same fields in the same order.
-It is named after its type; a type without a name is `Record1`, `Record2`...
-
-```tsx
-interface Material {
-  roughness: number;
-  albedo: Vec3;
-  id: u32;
-}
-```
-
-```wgsl
-struct Material {
-  roughness: f32,
-  albedo: vec3f,
-  id: u32,
-}
-```
-
-| Offset | Field | Size |
-| --- | --- | --- |
-| 0 | `roughness` | 4 |
-| 16 | `albedo` | 12 |
-| 28 | `id` | 4 |
-
-A `Material` takes 32 bytes. `albedo` waits for a multiple of 16, and `id` fills the 4 bytes it leaves.
-
-On the CPU, it is the object you wrote: `{ roughness: 0.5, albedo: vec3(1, 0, 0), id: 3 }`.
-The runtime writes each field at its offset.
-
-On the GPU, an object literal is a struct too, of the type TypeScript gives it. It lists every field:
-
-```tsx
-const hit: Hit = { dist: cell.x, material: 2 };
-```
-
-```wgsl
-let hit = Hit(_cell.x, 2.0);
-```
-
-### References
-
-There is no pointer syntax: objects are passed as TypeScript passes them, by reference.
-A function that changes the fields of its parameter changes its caller's object:
-
-```tsx
-interface Random {
-  seed: u32;
-}
-
-const next = (random: Random) => {
-  "use gpu";
-  random.seed = random.seed * 1664525 + 1013904223;
-  return random.seed >> 16;
-};
-
-const random: Random = { seed: u32(1) };
-const a = next(random);
-const b = next(random); // another number: the seed changed
-```
-
-The compiler finds the parameters a function changes, its calls to other functions included.
-Those become WGSL pointers, and the caller passes its variable:
-
-```wgsl
-fn next(_a0: ptr<function, Random>, _ctx: Ctx) -> u32 {
-  (*_a0).seed = (((*_a0).seed * 1664525u) + 1013904223u);
-  return ((*_a0).seed >> 16u);
-}
-
-var random = Random(1u);
-let a = next(&random, _ctx);
-let b = next(&random, _ctx);
-```
-
-A parameter given a new value, `p = p * 2`, is the function's own: as in TypeScript, the caller's does not change.
-What a pass or a closure captured cannot be changed on the GPU: copy it into a variable first.
-
-## Tuples
-
-A tuple has a length the type knows. It is a WGSL array of that length, stored inline in the struct, the closure or the pass that holds it:
-
-```tsx
-type Triangle = [Vec2, Vec2, Vec2];
-
-const triangle = ({ points }: { points: Triangle }): Shape => (p) => {
-  "use gpu";
-  const [a, b, c] = points;
-  // ...
-};
-```
-
-```wgsl
-struct Shape_1 {
-  points: array<vec2f, 3>,
-}
-```
-
-A `Triangle` takes 24 bytes: three items, 8 bytes apart.
-Items are one stride apart, so `[Vec3, Vec3]` takes 32 bytes, not 24.
-
-The items of a tuple have one type, and none is optional.
-On the CPU, a tuple is an array of that length. On the GPU, a tuple literal needs its type:
-
-```tsx
-const pair: [number, number] = [cell.x, 1];
-```
-
-```wgsl
-let pair = array<f32, 2>(_cell.x, 1.0);
-```
-
-## Arrays
-
-An array can be as long as you like, so it cannot sit inside a value.
-Each array a pass captures is uploaded as a storage buffer of its own, when the pass runs:
-
-```tsx
-const tiles = compute([16, 16], (tile) => <Tile tile={tile} drawings={drawings} />);
-```
-
-```wgsl
-@group(0) @binding(1) var<storage, read> pass0_drawings: array<Drawing>;
-```
-
-Item `i` is written at `i` strides: 96 bytes per `Drawing` in the [example below](#a-drawing-byte-by-byte).
-The array is uploaded as it is at that moment. Changing it afterwards changes nothing on the GPU.
-
-Which buffer an array is, is known when compiling. So an array takes no room where it is held.
-The props of `Tile`, `{ tile: Vec2; drawings: Drawing[] }`, are a struct of one field:
-
-```wgsl
-struct Element1_1 {
-  tile: vec2f,
-}
-```
-
-The code that reads `drawings` names the buffer itself:
-
-```wgsl
-for (var _i2 = 0u; _i2 < arrayLength(&pass0_drawings); _i2++) {
-  let _at3 = _i2;
-  let _item4 = pass0_drawings[_at3];
-  // ...
-}
-```
-
-That is also why a function is compiled once per kind of array it is given.
-The same `Drawings` component has one version that loops over the whole scene, and one that loops over the list of a tile.
-
-Arrays and tuples are read the same way: `a[i]`, `for...of`, `length`, `some`, `every`, `findIndex` and `reduce`.
-
-### Filtered arrays
-
-`filter` on the GPU allocates nothing. It returns a view: a count, and up to 16 indices into the buffer of the array.
-
-```wgsl
-struct View {
-  count: u32,
-  items: array<u32, 16>,
-}
-```
-
-A view takes 68 bytes, whatever it points into.
-It is small and has a fixed size, so it can be a prop of an element and travel to the next pass, which binds the same buffer and loops over the indices:
-
-```wgsl
-for (var _i2 = 0u; _i2 < _props.drawings.count; _i2++) {
-  let _at3 = _props.drawings.items[_i2];
-  let _item4 = pass0_drawings[_at3];
-  // ...
-}
-```
-
-Past 16 items, the rest is dropped: see [Limits](./limits.mdx#lists-have-a-capacity).
-
-## Function types
-
-WGSL has no function pointers: a shader cannot hold the address of a function.
-A value of a function type holds which function it is, its `kind`, and what that function captured.
-
-```tsx
-type Shape = (p: Vec2) => number;
-
-const circle = ({ c, r }: { c: Vec2; r: number }): Shape => (p) => {
-  "use gpu";
-  return length(p - c) - r;
-};
-
-const box = ({ c, half }: { c: Vec2; half: Vec2 }): Shape => (p) => {
-  "use gpu";
-  const q = abs(p - c) - half;
-  return max(q.x, q.y);
-};
-```
-
-Every closure of the module with the type `Shape` is a kind of `Shape`.
-The struct has a field per kind, holding the captures of that kind:
-
-```wgsl
-struct Shape {
-  kind: u32,
-  k1: Shape_1,
-  k2: Shape_2,
-}
-
-struct Shape_1 {
-  c: vec2f,
-  r: f32,
-}
-
-struct Shape_2 {
-  c: vec2f,
-  half: vec2f,
-}
-```
-
-WGSL has no unions either, so the kinds do not overlap: a `Shape` is as large as all its kinds together, 40 bytes here.
-A value fills the fields of its own kind, and leaves the others at zero.
-
-On the CPU, calling `circle` runs none of its body. It returns a record:
-
-```js
-{ $closure: 1, captures: { c: { x: 128, y: 128 }, r: 64 } }
-```
-
-`$closure` is the number of the function in the module. The layout says which kind of `Shape` that is, and where its captures go.
-
-On the GPU, `shape(p)` is a `switch` on the kind. Each case calls the body of one closure, with its captures as a parameter:
-
-```wgsl
-fn call_Shape(c: Shape, a0: vec2f, _ctx: Ctx) -> f32 {
-  switch c.kind {
-    case 1u: { return Shape_1_call(c.k1, a0, _ctx); }
-    case 2u: { return Shape_2_call(c.k2, a0, _ctx); }
-    default: { return f32(); }
-  }
-}
-
-fn Shape_1_call(_env: Shape_1, _p0: vec2f, _ctx: Ctx) -> f32 {
-  return (length((_p0 - _env.c)) - _env.r);
-}
-```
-
-Kind 0 is no function at all: calling it returns zero.
-
-A closure can capture numbers, vectors, objects, tuples and other closures. It cannot capture an array: use a tuple.
-The kinds are closed when compiling. A new circle is new data, a new kind of shape is a new shader.
-
-### Functions as values
-
-A function of the module can be used where a function type is expected.
-It is one more kind of that type, one that captured nothing:
-
-```tsx
-const unit = (p: Vec2) => {
-  "use gpu";
-  return length(p) - 1;
-};
-
-const shape: Shape = unit;
-```
-
-```wgsl
-struct Shape_3 {
-  _pad: u32,
-}
-```
-
-WGSL has no empty struct, hence `_pad`.
-On the CPU, `shape` is `{ $closure: 4, captures: {} }`. `$closure` counts across the module, a kind across one type: on the GPU, this is kind 3 of `Shape`.
-
-### A drawing, byte by byte
-
-A function type is a field like another:
-
-```tsx
-type Shade = (uv: Vec2) => Vec4;
-
-const gradient = ({ start, end }: { start: Vec4; end: Vec4 }): Shade => (uv) => {
-  "use gpu";
-  return mix(start, end, uv.x);
-};
-
-interface Drawing {
-  shape: Shape;
-  shade: Shade;
-}
-```
-
-With `circle` and `box` as the kinds of `Shape`, and `gradient` as the only kind of `Shade`, this is one item of `drawings` in its buffer:
-
-| Offset | Holds | WGSL | Size |
-| --- | --- | --- | --- |
-| 0 | `shape`: which kind | `u32` | 4 |
-| 8 | `c`, if a circle | `vec2f` | 8 |
-| 16 | `r`, if a circle | `f32` | 4 |
-| 24 | `c`, if a box | `vec2f` | 8 |
-| 32 | `half`, if a box | `vec2f` | 8 |
-| 48 | `shade`: which kind | `u32` | 4 |
-| 64 | `start` of the gradient | `vec4f` | 16 |
-| 80 | `end` of the gradient | `vec4f` | 16 |
-
-A `Drawing` takes 96 bytes. `shade` starts at 48 and not 40: it holds a `vec4f`, so it is aligned on 16.
-
-## JSX elements
-
-An element is a component and its props, not called yet. It is laid out as a function type is: a `kind` per component, then the props of that component.
-
-```tsx
-const Tile = ({ tile, drawings }: { tile: Vec2; drawings: Drawing[] }) => {
-  "use gpu";
-  const tiled = drawings.filter(({ shape }) => touches(shape, tile));
-  if (tiled.length === 0) {
-    return <Background />;
-  }
-  return <Drawings drawings={tiled} />;
-};
-```
-
-```wgsl
-struct Element2 {
-  kind: u32,
-  k1: Element2_1,
-  k2: Element2_2,
-}
-
-struct Element2_1 {
-  _pad: u32,
-}
-
-struct Element2_2 {
-  drawings: View,
-}
-```
-
-Each function that returns elements has an element type of its own (`Element1`, `Element2`...), with a kind for each component it can return.
-Here, a tile keeps 76 bytes: the kind, nothing for `Background`, and a view for `Drawings`.
-
-Rendering an element is a `switch` on its kind, which calls the component with its props:
-
-```wgsl
-fn Element2_render(e: Element2, _ctx: Ctx) -> vec4f {
-  switch e.kind {
-    case 1u: { return Background(e.k1, _ctx); }
-    case 2u: { return Drawings(e.k2, _ctx); }
-    default: { return vec4f(); }
-  }
-}
-```
-
-The components an element type can render return the same type.
-An element is made on the GPU: JSX in CPU code is refused.
-
-## Grids
-
-What a pass computed is a `Grid<T>`. It stays on the GPU, in the buffer the pass wrote: one `T` per cell, row by row.
-A later pass that captures it binds that buffer as it is. Nothing is copied.
-
-```tsx
-const grade = (image: Grid<Vec4>, gain: number) =>
-  compute([256, 256], (p) => {
-    "use gpu";
-    return image.at(p) * gain;
-  });
-```
-
-```wgsl
-@group(0) @binding(1) var<storage, read> grid_image: array<vec4f>;
-
-fn kernel(_cell: vec2f, _ctx: Ctx) -> vec4f {
-  let _cell1 = vec2u(clamp(_cell, vec2f(), _values.image_size - 1.0));
-  return (grid_image[_cell1.y * u32(_values.image_size.x) + _cell1.x] * _values.gain);
-}
-```
-
-The size of a grid is only known when the pass runs, so the runtime sends it with the other values, as `image_size`.
-`.at()` clamps to the edges of the grid.
-
-## What a pass binds
-
-Everything a kernel captured ends up in a binding of its pass. These are the bindings of the second pass of the tiles example:
-
-```wgsl
-@group(0) @binding(0) var<storage, read_write> _out: array<vec4f>;
-@group(0) @binding(1) var<storage, read> pass0_drawings: array<Drawing>;
-@group(0) @binding(2) var<storage, read> grid_tiles: array<Element2>;
-@group(0) @binding(3) var<storage, read> _values: Values;
-```
-
-- **Binding 0 is what the pass computes**: one item per cell, of the type the kernel returns. If the kernel returns an element, the pass renders it first, and keeps what the component returns.
-- **Each array is a buffer.** The second pass captured no array, but the elements it reads hold indices into `drawings`. So it binds the very buffer the first pass uploaded.
-- **Each grid is the buffer an earlier pass wrote.**
-- **Everything else goes into one struct, `Values`**: numbers, vectors, objects, tuples and closures, in the order the kernel uses them. A grid adds its size.
-
-```tsx
-const grade = (image: Grid<Vec4>, gain: number, tint: Vec3, probe: Shape) =>
-  compute([256, 256], (p) => {
-    "use gpu";
-    return image.at(p) * gain + vec4(tint, probe(p));
-  });
-```
-
-```wgsl
-struct Values {
-  image_size: vec2f,
-  gain: f32,
-  tint: vec3f,
-  probe: Shape,
-}
-```
-
-The size of a pass is pasted into its shader when it is known when compiling, as `[256, 256]` is.
-Otherwise it is one more field of `Values`, and one shader serves every size.
-
-## The manifest
-
-A layout is plain JSON. This is `Shape`, as the runtime gets it:
-
-```json
-{ "t": "union", "size": 40, "align": 8, "kinds": [
-  { "id": 1, "closure": 1, "offset": 8, "layout": { "t": "struct", "size": 16, "align": 8, "fields": [
-    { "name": "c", "offset": 0, "layout": { "t": "vec2f", "size": 8, "align": 8 } },
-    { "name": "r", "offset": 8, "layout": { "t": "f32", "size": 4, "align": 4 } }
-  ] } },
-  { "id": 2, "closure": 2, "offset": 24, "layout": { "t": "struct", "size": 16, "align": 8, "fields": [
-    { "name": "c", "offset": 0, "layout": { "t": "vec2f", "size": 8, "align": 8 } },
-    { "name": "half", "offset": 8, "layout": { "t": "vec2f", "size": 8, "align": 8 } }
-  ] } }
-] }
-```
-
-For each pass, the manifest holds its WGSL, the layout of an item of each array it uploads, the layout of `Values`, the layout of a cell of its output, and the buffers to bind, in order.
-
-To write a closure, the runtime finds the kind whose `closure` is the record's `$closure`, writes its `id` at offset 0, and its captures at the offset of that kind.
-Reading is the same walk, the other way.
-
-## Reading back
-
-Awaiting a grid reads its buffer back on the CPU, and decodes each cell by its layout:
-
-| A cell of | Is read as |
-| --- | --- |
-| `f32`, `u32`, `i32` | A number |
-| `vec2f`, `vec3f`, `vec4f` | `{ x, y }`, `{ x, y, z }`, `{ x, y, z, w }` |
-| A struct | An object with the same fields |
-| A tuple | An array |
-| A function type | `{ $closure, captures }` |
-| An element | `{ component: "Drawings", props: { drawings: [3, 7] } }` |
-| A view | The indices it holds |
+The plugin calls the compiler. It can also be called directly, in Node:
 
 ```ts
-const { width, height, values, data } = await tiles;
+import { compile } from "retine/compiler";
+
+const { js, manifest } = compile("/path/to/scene.tsx");
 ```
 
-`values` has one entry per cell, row by row. When the cells are an `f32`, a `vec2f` or a `vec4f`, `data` is the same buffer as a `Float32Array`, without decoding.
+`js` is the CPU half, an ES module. It already contains the GPU half, `manifest`: loading it is all there is to do.
+This site compiles the eye on its home page that way, when it is built.
+
+## Under the hood
+
+- **[Closures](./closures.mdx)**: how a function crosses, and how it is called without function pointers.
+- **[Passes and the manifest](./manifest.mdx)**: what a pass binds, and what the runtime is given.
+- **[Debugging and portability](./debugging-and-portability.mdx)**: reading both halves, and where they can run.

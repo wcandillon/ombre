@@ -18,6 +18,8 @@ const EXAMPLES: [id: string, frames: number][] = [
   ["primitives", 1],
   ["buddhabrot", 30],
   ["black-hole", 600],
+  ["de-jong", 12],
+  ["infinite-pong", 600],
   ["iris", 1],
 ];
 

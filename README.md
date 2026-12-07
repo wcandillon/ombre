@@ -72,7 +72,7 @@ You never write one: the compiler derives it from your types, so `{ c: Vec2; r: 
 A function type such as `Shape` becomes a tagged union: a `kind`, then the captures of each function of that type in the module.
 WGSL has no function pointers, so calling one is a `switch` on the kind.
 
-See [Compiler](https://wcandillon.github.io/retine/docs/compiler) for what each type becomes, byte by byte.
+See [Types](https://wcandillon.github.io/retine/docs/types) for what each type becomes, byte by byte.
 
 ## In your app
 
@@ -96,7 +96,7 @@ Everything a program's passes run (its components and closures) is declared in t
 For `p - c` to type-check in your editor, use tsover as your TypeScript (`"typescript": "npm:tsover@^5.9.11"`).
 If the rest of your app uses React's JSX, start a program with `/** @jsxImportSource retine */`.
 
-See [Installation](https://wcandillon.github.io/retine/docs/installation) for giving the runtime its device.
+See [Hello World](https://wcandillon.github.io/retine/docs/hello-world) for giving the runtime its device, and a first program.
 
 ## Limits
 

@@ -1,10 +1,12 @@
 import blackHole from "../examples/black-hole.tsx?raw";
 import buddhabrot from "../examples/buddhabrot.tsx?raw";
 import coneMarch from "../examples/cone-march.tsx?raw";
+import deJong from "../examples/de-jong.tsx?raw";
 import film from "../examples/film.tsx?raw";
 import fluid from "../examples/fluid.tsx?raw";
 import ghostedO from "../examples/ghosted-o.tsx?raw";
 import hello from "../examples/hello.tsx?raw";
+import infinitePong from "../examples/infinite-pong.tsx?raw";
 import iris from "../examples/iris.tsx?raw";
 import jumpFlood from "../examples/jump-flood.tsx?raw";
 import pick from "../examples/pick.tsx?raw";
@@ -104,6 +106,18 @@ export const examples: Example[] = [
     name: "Black hole",
     title: "Black hole: particles in curved space, drag to orbit",
     source: blackHole,
+  },
+  {
+    id: "de-jong",
+    name: "De Jong attractor",
+    title: "De Jong attractor: half a million strokes, sorted by tile",
+    source: deJong,
+  },
+  {
+    id: "infinite-pong",
+    name: "Infinite Pong",
+    title: "Infinite Pong: six balls claim a board, three passes per frame",
+    source: infinitePong,
   },
   {
     id: "iris",

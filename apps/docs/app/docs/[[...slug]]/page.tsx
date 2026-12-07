@@ -1,4 +1,3 @@
-import { Callout } from "fumadocs-ui/components/callout";
 import {
   DocsBody,
   DocsDescription,
@@ -12,11 +11,28 @@ import { notFound, redirect } from "next/navigation";
 import { getMDXComponents } from "@/components/mdx";
 import { source } from "@/lib/source";
 
+// Where the documentation starts: there is no /docs page.
+const first = "/docs/hello-world";
+
+// Pages that were merged into another one: their links still lead somewhere.
+const moved: Record<string, string> = {
+  intro: first,
+  installation: `${first}#setting-up-a-project`,
+  playground: `${first}#try-it-in-the-playground`,
+};
+
+/** Where a link to a page that is no longer there should go. */
+const movedTo = (slug?: string[]) =>
+  slug?.length === 1 ? moved[slug[0]] : undefined;
+
 export default async function Page(props: PageProps<"/docs/[[...slug]]">) {
   const params = await props.params;
-  // There is no /docs page: the documentation starts at the introduction.
   if (!params.slug?.length) {
-    redirect("/docs/intro");
+    redirect(first);
+  }
+  const target = movedTo(params.slug);
+  if (target) {
+    redirect(target);
   }
   const page = source.getPage(params.slug);
   if (!page) {
@@ -30,10 +46,6 @@ export default async function Page(props: PageProps<"/docs/[[...slug]]">) {
       <DocsTitle>{page.data.title}</DocsTitle>
       <DocsDescription>{page.data.description}</DocsDescription>
       <DocsBody>
-        <Callout type="info" title="Proof of concept">
-          Rétine is an experiment. It supports what its examples use, and little
-          more.
-        </Callout>
         <MDX
           components={getMDXComponents({
             // Links to other pages by their relative file paths.
@@ -46,13 +58,21 @@ export default async function Page(props: PageProps<"/docs/[[...slug]]">) {
 }
 
 export async function generateStaticParams() {
-  return [{ slug: [] }, ...source.generateParams()];
+  return [
+    { slug: [] },
+    ...Object.keys(moved).map((slug) => ({ slug: [slug] })),
+    ...source.generateParams(),
+  ];
 }
 
 export async function generateMetadata(
   props: PageProps<"/docs/[[...slug]]">,
 ): Promise<Metadata> {
   const params = await props.params;
+  // A page that redirects has nothing to describe.
+  if (!params.slug?.length || movedTo(params.slug)) {
+    return {};
+  }
   const page = source.getPage(params.slug);
   if (!page) {
     notFound();
