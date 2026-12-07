@@ -62,10 +62,10 @@ A top-level name cannot be declared in both.
 ## The site
 
 The documentation and the playground are deployed as one static site on GitHub Pages.
-The playground compiles its examples with the build. The home page of the documentation runs the flower of `apps/docs/programs/hero.tsx`: `apps/docs/scripts/programs.ts` compiles it, through `inline.ts`, before Next builds the site.
-Until it runs, or without WebGPU, the page shows `apps/docs/public/images/hero.png`.
+The playground compiles its examples with the build. The home page of the documentation runs `apps/docs/programs/hero.tsx`, which draws one of four flowers, picked at random by the page: `apps/docs/scripts/programs.ts` compiles it, through `inline.ts`, before Next builds the site.
+Until it runs, or without WebGPU, the page shows the picture of the same flower, `apps/docs/public/images/hero-<n>.png`.
 
-That picture, and the pictures of the examples in `apps/docs/public/images/examples`, are baselines of `src/__tests__/Docs.test.ts`.
+Those pictures, and the pictures of the examples in `apps/docs/public/images/examples`, are baselines of `src/__tests__/Docs.test.ts`.
 When a change to a program changes its picture, write them again:
 
 ```sh

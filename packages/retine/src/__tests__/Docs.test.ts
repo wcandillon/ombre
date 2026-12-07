@@ -2,8 +2,8 @@ import { checkImageData } from "./setup/PngUtils";
 import { load, tileImage, toImage } from "./setup/Programs";
 
 // The pictures of the documentation (apps/docs/public/images): the programs of
-// the playground, larger than their snapshots, and the flower of the home page,
-// which shows until its program runs. They are baselines like any other: a
+// the playground, larger than their snapshots, and the four flowers of the home
+// page, each of which shows until its program runs. They are baselines like any other: a
 // change to a program that changes its picture fails here until they are
 // written again, with UPDATE_SNAPSHOT=1.
 
@@ -16,7 +16,9 @@ const EXAMPLES: [id: string, frames: number][] = [
   ["echoes", 1],
   ["stickers", 1],
   ["garden", 1],
+  ["wildflowers", 1],
   ["meadow", 1],
+  ["paper-flowers", 1],
   ["pond", 120],
 ];
 
@@ -49,9 +51,11 @@ test.each(EXAMPLES)("%s", async (id, frames) => {
   }
 }, 120_000);
 
-test("the flower of the home page", async () => {
+test.each([0, 1, 2, 3])("the flower %i of the home page", async (flower) => {
   const { program } = await load("../../apps/docs/programs/hero.tsx");
-  const image = toImage(await program.render(context(0, 900, 900)));
+  const image = toImage(
+    await program.render({ ...context(0, 900, 900), flower }),
+  );
   // The program draws premultiplied colors, as the canvas wants them; a PNG
   // wants them straight.
   const { data } = image;
@@ -63,5 +67,5 @@ test("the flower of the home page", async () => {
       }
     }
   }
-  await checkImageData(image, `${IMAGES}/hero.png`);
+  await checkImageData(image, `${IMAGES}/hero-${flower}.png`);
 }, 120_000);

@@ -17,13 +17,17 @@ const PROGRAMS = ["hero"];
 const programs = path.resolve(__dirname, "../programs");
 const out = path.resolve(__dirname, "../generated");
 
-const TYPES = `export declare const render: (context: {
+// What the home page knows of the program: which flowers it can pick from,
+// and the frame to draw, with the flower it picked.
+const TYPES = `export declare const FLOWERS: number;
+export declare const render: (context: {
   time: number;
   frame: number;
   mouse: { x: number; y: number; down: boolean };
   width: number;
   height: number;
   scale: number;
+  flower: number;
 }) => unknown;
 `;
 

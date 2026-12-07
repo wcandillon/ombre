@@ -1,10 +1,13 @@
 import echoes from "../examples/echoes.tsx?raw";
 import flowers from "../examples/flowers.tsx?raw";
+import focus from "../examples/focus.tsx?raw";
 import fourFlowers from "../examples/four-flowers.tsx?raw";
 import garden from "../examples/garden.tsx?raw";
+import wildflowers from "../examples/wildflowers.tsx?raw";
 import hello from "../examples/hello.tsx?raw";
 import meadow from "../examples/meadow.tsx?raw";
 import misprint from "../examples/misprint.tsx?raw";
+import paperFlowers from "../examples/paper-flowers.tsx?raw";
 import pond from "../examples/pond.tsx?raw";
 import stickers from "../examples/stickers.tsx?raw";
 
@@ -70,10 +73,29 @@ export const examples: Example[] = [
     source: garden,
   },
   {
+    id: "wildflowers",
+    name: "Wildflowers",
+    title: "Wildflowers: flowers sown from a seed, layer by layer",
+    source: wildflowers,
+  },
+  {
     id: "meadow",
     name: "Meadow",
     title: "Meadow: two passes, a tile keeps what reaches it",
     source: meadow,
+  },
+  {
+    id: "focus",
+    name: "Focus",
+    title: "Focus: three passes, the lens is a closure, press to focus",
+    source: focus,
+  },
+  {
+    id: "paper-flowers",
+    name: "Paper Flowers",
+    title:
+      "Paper Flowers: in 3D, a tile marches a cone, its pixels go on from there",
+    source: paperFlowers,
   },
   {
     id: "pond",

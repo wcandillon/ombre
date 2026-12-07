@@ -73,6 +73,35 @@ WGSL has no function pointers. A plant crosses as its kind and what it captured,
 A dahlia and a cornflower are two daisies: one kind, two sets of captures.
 In the playground: [Garden](https://wcandillon.github.io/retine/examples/garden).
 
+### Flowers from a seed
+
+When kinds are data, the CPU can pick them.
+In Wildflowers, a flower is a stack of five layers, each a closure: a ring of petals, a scalloped heart, a star, stamens, a dot, or nothing.
+The CPU picks the layers, their sizes and their colors from a seed, in plain JavaScript, every frame:
+
+```tsx
+interface Flower {
+  ground: Vec4;
+  /** From the back to the front. */
+  layers: Tuple<Layer, 5>;
+  spin: number;
+}
+```
+
+A pixel draws the layers of its card, whatever they are:
+
+```tsx
+let dst = ground.xyz;
+for (const layer of flower.layers) {
+  dst = layer(dst, q, size * scale);
+}
+```
+
+![Eight flowers on eight cards, each one drawn from a seed: pointed petals, round petals, scalloped discs, stars and stamens](/images/examples/wildflowers.png)
+
+A new flower is a new seed: the shader never changes.
+In the playground: [Wildflowers](https://wcandillon.github.io/retine/examples/wildflowers). Press a card to plant another flower.
+
 ## Styles from one distance
 
 A shape is a distance: negative inside, positive outside.

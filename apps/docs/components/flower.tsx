@@ -5,8 +5,9 @@ import { useEffect, useRef, useState } from "react";
 import { basePath } from "@/lib/shared";
 
 /**
- * The flower of the home page, a Rétine program (programs/hero.tsx) running on
- * a canvas: its CPU half, compiled by scripts/programs.ts, is called every
+ * The flower of the home page, the lotus of the four of a Rétine program
+ * (programs/hero.tsx), running on a canvas: its CPU half, compiled by
+ * scripts/programs.ts, is called every
  * frame, and the colors its pass computed are drawn from the GPU buffer,
  * without reading them back. Its colors are premultiplied: what the flower
  * does not cover is transparent, and the page shows through. Without WebGPU,
@@ -96,10 +97,12 @@ const MOST = 3200;
 const largest = (device: GPUDevice) =>
   Math.floor(Math.sqrt(device.limits.maxStorageBufferBindingSize / 16));
 
+/** The flower the page shows, of the program's four: for now, always the lotus. */
+const LOTUS = 2;
+
 export function Flower({ className = "" }: { className?: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [running, setRunning] = useState(false);
-
   useEffect(() => {
     const target = canvas.current;
     if (!target || !("gpu" in navigator)) {
@@ -153,6 +156,7 @@ export function Flower({ className = "" }: { className?: string }) {
               width: side,
               height: side,
               scale: side / 1080,
+              flower: LOTUS,
             }) as Grid,
           );
           await device.queue.onSubmittedWorkDone();
@@ -178,7 +182,7 @@ export function Flower({ className = "" }: { className?: string }) {
       className={`pointer-events-none aspect-square ${className}`}
     >
       <img
-        src={`${basePath}/images/hero.png`}
+        src={`${basePath}/images/hero-${LOTUS}.png`}
         alt=""
         className={`absolute inset-0 h-full w-full transition-opacity duration-700 ${running ? "opacity-0" : "opacity-100"}`}
       />

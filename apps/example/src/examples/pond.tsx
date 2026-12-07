@@ -1,4 +1,5 @@
 import {
+  abs,
   color,
   compute,
   dot,
@@ -8,7 +9,6 @@ import {
   length,
   max,
   mix,
-  saturate,
   vec2,
   vec4,
   type Color,
@@ -26,8 +26,11 @@ import { circle, fill, fold, next, petal, place, type Petal } from "./flowers";
 // steps of the wave equation, a pass each, every one reading the grid the last
 // one wrote. Press on the water to make ripples.
 //
-// The picture is a fourth pass. The height of the water is drawn in flat
-// bands, like contour lines, and the lilies bob on its slope.
+// The picture is a fourth pass. The water is drawn in flat tones, like a
+// print: calm water, the troughs of the ripples a shade darker, their crests a
+// shade lighter, and a line of foam along the highest ones. Small waves stay
+// under the tones, and the pond is calm between drops. The lilies bob on its
+// slope.
 
 // --- Parameters (edit me) -----------------------------------------------------
 
@@ -37,17 +40,25 @@ const HEIGHT = 270;
 const CELL = 1080 / HEIGHT;
 /** Steps of the simulation per frame. */
 const STEPS = 3;
+/** How fast a ripple spreads: the square of its speed, in cells a step. At most 0.5. */
+const SPEED = 0.06;
 /** How much of a ripple is left after a step. */
 const DAMPING = 0.995;
 /** A raindrop every this many seconds. */
-const RAIN = 0.45;
-/** How many bands for a unit of height. */
-const BANDS = 8;
+const RAIN = 1.6;
+/** Where the water turns into a trough, a crest, and foam: heights. */
+const TROUGH = -0.05;
+const CREST = 0.05;
+const FOAM = 0.16;
+/** Half the width of the line of foam, in units of the scene. */
+const LINE = 2.5;
 /** How far the slope of the water moves a lily, in units of the scene. */
 const BOB = 60;
 
-const DEEP: Color = "#0b3d5c";
-const SHALLOW: Color = "#5ec8e5";
+const WATER: Color = "#1f7fb4";
+const DEEP: Color = "#16628f";
+const CREST_COLOR: Color = "#4fb3dc";
+const FOAM_COLOR: Color = "#d9f4ff";
 const PAD: Color = "#1fa35b";
 const VEIN: Color = "#13804a";
 const PETAL: Color = "#fffaf2";
@@ -74,7 +85,7 @@ const ripple = (state: Grid<Vec2>, drop: Vec2, strength: number) =>
       state.at(cell + vec2(0, 1)).x +
       state.at(cell - vec2(0, 1)).x;
     const d = length(cell - drop);
-    const h = (0.5 * around - here.y) * DAMPING + strength * exp(-d * d * 0.15);
+    const h = ((2 - 4 * SPEED) * here.x + SPEED * around - here.y) * DAMPING + strength * exp(-d * d * 0.015);
     return vec2(h, here.x);
   });
 
@@ -100,8 +111,10 @@ interface Lily {
 }
 
 interface Colors {
+  water: Vec4;
   deep: Vec4;
-  shallow: Vec4;
+  crest: Vec4;
+  foam: Vec4;
   pad: Vec4;
   vein: Vec4;
   petal: Vec4;
@@ -138,7 +151,7 @@ const lily = (dst: Vec3, p: Vec2, px: number, petals: number, c: Colors) => {
   return fill(color, circle(p, vec2(0), 0.1), px, c.heart.xyz);
 };
 
-/** The picture: the water in flat bands, and the lilies on it. */
+/** The picture: the water in flat tones, and the lilies on it. */
 const show = (state: Grid<Vec2>, lilies: Lily[], c: Colors, width: number, height: number, scale: number) =>
   compute([width, height], (pixel) => {
     "use gpu";
@@ -150,14 +163,13 @@ const show = (state: Grid<Vec2>, lilies: Lily[], c: Colors, width: number, heigh
       heightAt(state, at + vec2(1, 0)) - heightAt(state, at - vec2(1, 0)),
       heightAt(state, at + vec2(0, 1)) - heightAt(state, at - vec2(0, 1)),
     );
-    // Flat bands: the band under the pixel, and the next one blended in over
-    // one pixel at their edge. How far the bands move per pixel says how wide
-    // a pixel is.
-    const t = h * BANDS;
-    const band = floor(t);
-    const perPixel = (0.5 * length(slope) * BANDS) / (CELL * scale);
-    const level = band + saturate((fract(t) - 1) / max(perPixel, 1e-4) + 1);
-    let dst = mix(c.deep.xyz, c.shallow.xyz, saturate(0.5 + 0.1 * level));
+    // Flat tones: a trough is the water under a height, a crest the water
+    // over one, and foam a line along a height. Their distances are in
+    // pixels: across an edge, the height changes by `perPixel` a pixel.
+    const perPixel = max((0.5 * length(slope)) / (CELL * scale), 1e-4);
+    let dst = fill(c.water.xyz, (h - TROUGH) / perPixel, 1, c.deep.xyz);
+    dst = fill(dst, (CREST - h) / perPixel, 1, c.crest.xyz);
+    dst = fill(dst, abs(h - FOAM) / perPixel - LINE * scale, 1, c.foam.xyz);
     for (const { at: center, size, angle, petals } of lilies) {
       if (length(p - center) < 1.3 * size) {
         // A lily rides the slope of the water under its center.
@@ -191,9 +203,9 @@ export const render = ({ time, mouse, width, height, scale }: RenderContext) => 
   const pressed = vec2(mouse.x / CELL, mouse.y / CELL);
   for (let step = 0; step < STEPS; step++) {
     if (step === 0) {
-      water = ripple(water, where, rain ? 2 : 0);
+      water = ripple(water, where, rain ? 0.4 : 0);
     } else if (step === 1) {
-      water = ripple(water, pressed, mouse.down ? 0.6 : 0);
+      water = ripple(water, pressed, mouse.down ? 0.12 : 0);
     } else {
       water = ripple(water, vec2(-100), 0);
     }
@@ -213,8 +225,10 @@ export const render = ({ time, mouse, width, height, scale }: RenderContext) => 
     angle: lily.angle + 0.04 * Math.sin(0.3 * time + i),
   }));
   const colors: Colors = {
+    water: color(WATER),
     deep: color(DEEP),
-    shallow: color(SHALLOW),
+    crest: color(CREST_COLOR),
+    foam: color(FOAM_COLOR),
     pad: color(PAD),
     vein: color(VEIN),
     petal: color(PETAL),

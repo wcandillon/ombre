@@ -76,17 +76,27 @@ export const differing = (a: unknown[], b: unknown[]) =>
 /**
  * A picture of what a tile pass kept, one square per tile: white where a tile
  * hands its pixels another component than `Drawings`, darker the more
- * drawings it kept.
+ * drawings it kept. When no tile keeps drawings, a square is in the color of
+ * its component, as the playground shows it.
  */
 export const tileImage = ({ width, height, values }: { width: number; height: number; values: unknown[] }, scale = 8) => {
   const tiles = values as Tile[];
   const most = Math.max(1, ...tiles.map((tile) => tile.props.drawings?.length ?? 0));
+  const drawn = tiles.some((tile) => tile.props.drawings !== undefined);
+  const components = [...new Set(tiles.map((tile) => tile.component))].sort();
+  const palette = [[37, 99, 235], [234, 179, 8], [22, 163, 74], [220, 38, 38]];
   const data = new Uint8ClampedArray(width * scale * height * scale * 4);
   for (let y = 0; y < height * scale; y++) {
     for (let x = 0; x < width * scale; x++) {
       const tile = tiles[Math.floor(y / scale) * width + Math.floor(x / scale)];
       const kept = tile.props.drawings?.length;
-      const color = kept === undefined ? [255, 255, 255] : kept === 0 ? [226, 232, 240] : [37, 99, 235].map((c) => Math.round(c + (255 - c) * (1 - kept / most) * 0.7));
+      const color = !drawn
+        ? palette[components.indexOf(tile.component) % palette.length].map((c) => Math.round(c + (255 - c) * 0.35))
+        : kept === undefined
+          ? [255, 255, 255]
+          : kept === 0
+            ? [226, 232, 240]
+            : [37, 99, 235].map((c) => Math.round(c + (255 - c) * (1 - kept / most) * 0.7));
       data.set([...color, 255], (y * width * scale + x) * 4);
     }
   }

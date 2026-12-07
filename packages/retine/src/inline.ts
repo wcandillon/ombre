@@ -103,6 +103,15 @@ export const inline = (
     }
     taken.add(name);
   }
+  // The names imported from the language are declared too, once, for all of
+  // the text: a module that imports `dot` leaves no `dot` to declare.
+  for (const name of new Set([...own, ...needed.keys()])) {
+    if (taken.has(name)) {
+      throw new Error(
+        `${path.basename(file)}: ${name} is declared, and imported from ${LANGUAGE} by it or by a module it imports, which is pasted into it`,
+      );
+    }
+  }
   const missing = [...needed]
     .filter(([name]) => !own.has(name))
     .map(([, item]) => item);
