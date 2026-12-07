@@ -43,13 +43,13 @@ const image = Array.from({ length: 100 }, (_, i) => {
   return Math.max(0, 1 - Math.abs(d - 2.8) / 2.2);
 });
 
-/** The passes of the tiles example, as the manifest and the trace know them. */
+/** The passes of the sixty flowers of Components, as the manifest and the trace know them. */
 export function PassGraph() {
   return (
     <Figure
       viewBox="0 0 760 300"
-      label="The pass graph of the tiles example. On the CPU, 24 drawings, each a pair of closures, are uploaded. Pass 0 runs Tile once per tile, 16 by 16, and keeps an element per tile: the tiles grid. Pass 1 runs once per pixel, 256 by 256, renders what its tile kept, and binds the drawings buffer again. Not built: a view that draws this graph and opens any grid in it."
-      caption="The tiles example. The manifest knows each kernel and what it reads; the CPU decides the sizes and how many passes run, and the trace records them. Nothing draws this graph yet."
+      label="The pass graph of the sixty flowers of Components, as in the Meadow example. On the CPU, 120 drawings, each a pair of closures, are uploaded. Pass 0 runs Tile once per tile, 60 by 34, and keeps an element per tile: the tiles grid. Pass 1 runs once per pixel, 960 by 540, renders what its tile kept, and binds the drawings buffer again. Not built: a view that draws this graph and opens any grid in it."
+      caption="Sixty flowers, in two passes. The manifest knows each kernel and what it reads; the CPU decides the sizes and how many passes run, and the trace records them. Nothing draws this graph yet."
     >
       {/* Not built: a view of the whole graph */}
       <Box x={176} y={8} w={568} h={34} dashed ghost />
@@ -67,7 +67,7 @@ export function PassGraph() {
         drawings
       </text>
       <text className="rd-s" x={30} y={144}>
-        24 closure pairs
+        120 closure pairs
       </text>
       <text className="rd-s" x={30} y={162}>
         uploaded once
@@ -76,7 +76,7 @@ export function PassGraph() {
       {/* Pass 0 */}
       <Arrow d="M144 140 H174" />
       <text className="rd-k rd-gpu" x={176} y={86}>
-        pass 0 · 16 × 16
+        pass 0 · 60 × 34
       </text>
       <Box x={176} y={98} w={150} h={84} tone="gpu" />
       <text className="rd-t rd-m" x={190} y={124}>
@@ -102,7 +102,7 @@ export function PassGraph() {
       {/* Pass 1 */}
       <Arrow d="M444 140 H472" tone="gpu" />
       <text className="rd-k rd-gpu" x={474} y={86}>
-        pass 1 · 256 × 256
+        pass 1 · 960 × 540
       </text>
       <Box x={474} y={98} w={150} h={84} tone="gpu" />
       <text className="rd-t" x={488} y={124}>

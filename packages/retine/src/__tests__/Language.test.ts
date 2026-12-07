@@ -1,4 +1,4 @@
-import { vec2 } from "..";
+import { clamp, cross, dot, length, mix, mod, normalize, round, smoothstep, step, vec2, vec3 } from "..";
 
 import { load } from "./setup/Programs";
 
@@ -72,4 +72,20 @@ test("? : computes one side, switch and do...while", async () => {
 test("some, every, findIndex and reduce", async () => {
   const { values } = await language.searches([1, 3, 5], [10, 20]);
   expect(values).toEqual([color(1, 1, 9, 30)]);
+});
+
+// On the CPU, WGSL's functions compute what they do on the GPU, component by
+// component: what a pass captures can be prepared with them.
+test("WGSL's functions, on the CPU", () => {
+  expect(mix(vec2(0, 10), vec2(10, 20), 0.25)).toEqual({ x: 2.5, y: 12.5 });
+  expect(clamp(vec3(-1, 0.5, 2), 0, 1)).toEqual({ x: 0, y: 0.5, z: 1 });
+  expect(step(vec2(1, 1), vec2(0.5, 1))).toEqual({ x: 0, y: 1 });
+  expect(smoothstep(0, 2, 1)).toBe(0.5);
+  // Halfway, to the even number, like WGSL.
+  expect([round(0.5), round(1.5), round(2.5), round(-1.5), round(1.4)]).toEqual([0, 2, 2, -2, 1]);
+  expect(mod(-1, 4)).toBe(3);
+  expect(length(vec2(3, 4))).toBe(5);
+  expect(dot(vec3(1, 2, 3), vec3(4, 5, 6))).toBe(32);
+  expect(normalize(vec2(0, 2))).toEqual({ x: 0, y: 1 });
+  expect(cross(vec3(1, 0, 0), vec3(0, 1, 0))).toEqual({ x: 0, y: 0, z: 1 });
 });

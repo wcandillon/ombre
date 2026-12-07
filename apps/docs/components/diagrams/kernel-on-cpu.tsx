@@ -4,11 +4,11 @@ const N = 9;
 /** The cell the CPU would step through: p = (128, 96) on a 256 picture. */
 const PICK = { col: 4, row: 3 };
 
-/** The coverage of the circle in each cell of a small grid, from 0 to 1. */
+/** The coverage of the heart of the flower in each cell of a small grid, from 0 to 1. */
 const cells = Array.from({ length: N * N }, (_, i) => {
   const col = i % N;
   const row = Math.floor(i / N);
-  const d = Math.hypot(col - 4, row - 4) - 2.6;
+  const d = Math.hypot(col - 4, row - 4) - 0.9;
   return { col, row, a: Math.min(1, Math.max(0.08, 0.6 - d * 0.5)) };
 });
 
@@ -21,7 +21,7 @@ export function KernelOnCpu() {
   return (
     <Figure
       viewBox="0 0 760 290"
-      label="The body of circle, as written in TypeScript, compiled two ways. Today it becomes WGSL and runs on the GPU for every pixel at once. Not built: it could also become JavaScript and run on the CPU for one pixel, p = (128, 96), with breakpoints, where each step can be read. Both give -32 for that pixel, and the two results can be compared."
+      label="The body of circle, the heart of the flower of Hello World, as written in TypeScript, compiled two ways. Today it becomes WGSL and runs on the GPU for every pixel at once. Not built: it could also become JavaScript and run on the CPU for one pixel, p = (128, 96), with breakpoints, where each step can be read. Both give 7 for that pixel, just outside the heart, and the two results can be compared."
       caption="An opportunity. The kernel is TypeScript, so the compiler could also write it as JavaScript: one pixel stepped through on the CPU, then compared with what the GPU computed."
     >
       {/* The source */}
@@ -45,7 +45,7 @@ export function KernelOnCpu() {
         captured on the CPU
       </text>
       <text className="rd-m" x={30} y={202}>
-        c = (128, 128), r = 64
+        c = (128, 128), r = 25
       </text>
 
       {/* Today: WGSL on the GPU */}
@@ -106,7 +106,7 @@ export function KernelOnCpu() {
         ["p", "(128, 96)"],
         ["p - c", "(0, -32)"],
         ["length", "32"],
-        ["return", "-32"],
+        ["return", "7"],
       ].map(([name, value], i) => (
         <g key={name}>
           <text className="rd-m rd-s" x={482} y={192 + i * 20}>
@@ -129,10 +129,10 @@ export function KernelOnCpu() {
         compare
       </text>
       <text className="rd-m" x={702} y={150} textAnchor="middle">
-        GPU -32.0
+        GPU 7.0
       </text>
       <text className="rd-m" x={702} y={168} textAnchor="middle">
-        CPU -32.0
+        CPU 7.0
       </text>
     </Figure>
   );

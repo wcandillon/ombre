@@ -13,8 +13,10 @@ import { fileURLToPath } from "node:url";
 
 import ts from "typescript";
 
+import { color, type Color } from "./colors";
 import {
   arrayLayout,
+  inUniform,
   listLayout,
   primitive,
   structLayout,
@@ -29,6 +31,12 @@ import {
 export const MODULE = "@wcandillon/retine";
 /** How many items a filtered array can hold, unless a `List` type says otherwise. More are dropped. */
 export const CAPACITY = 16;
+/**
+ * How many storage buffers a pass can bind: what every WebGPU device allows
+ * (`maxStorageBuffersPerShaderStage`), unless it was asked for more. A uniform
+ * buffer is not one of them.
+ */
+export const MAX_BUFFERS = 8;
 
 type FnNode = ts.ArrowFunction | ts.FunctionExpression | ts.FunctionDeclaration;
 
@@ -140,8 +148,8 @@ const CTX: StructType = {
   k: "struct",
   name: "Ctx",
   fields: [
-    { name: "p", type: VEC2 },
-    { name: "screen", type: VEC2 },
+    { name: "globalInvocationId", type: VEC2 },
+    { name: "gridSize", type: VEC2 },
   ],
 };
 
@@ -220,6 +228,43 @@ const layoutOf = (t: GType): Layout => {
   }
   throw new Error(`a value of type ${typeKey(t)} cannot be put in a buffer`);
 };
+
+// --- Values, in a uniform buffer ------------------------------------------------
+
+/** Numbers and vectors: laid out the same in a uniform buffer and in a storage buffer. */
+const numeric = (t: GType) =>
+  ["f32", "u32", "i32", "vec2f", "vec3f", "vec4f"].includes(t.k);
+
+/**
+ * Whether the values a pass captured fit a uniform buffer: numbers, vectors,
+ * and objects of them. A tuple or a closure is laid out for a storage buffer,
+ * where two items can be less than 16 bytes apart: they keep `Values` in one.
+ */
+const fitsUniform = (fields: Field[]) =>
+  fields.every(
+    ({ type }) =>
+      numeric(type) ||
+      (type.k === "struct" &&
+        type.fields.every((field) => numeric(field.type))),
+  );
+
+/** How a field of `Values` sits in a uniform buffer: an object is moved to 16 bytes. */
+const uniformField = (t: GType): Layout =>
+  t.k === "struct" ? inUniform(layoutOf(t)) : layoutOf(t);
+
+/** The attributes that give a field of `Values` that place in WGSL. */
+const uniformAttributes = (t: GType) => {
+  const [natural, moved] = [layoutOf(t), uniformField(t)];
+  return [
+    natural.align === moved.align ? "" : `@align(${moved.align}) `,
+    natural.size === moved.size ? "" : `@size(${moved.size}) `,
+  ].join("");
+};
+
+const uniformLayout = (fields: Field[]): Layout =>
+  structLayout(
+    fields.map(({ name, type }) => ({ name, layout: uniformField(type) })),
+  );
 
 // --- One WGSL module ----------------------------------------------------------
 
@@ -475,6 +520,28 @@ export const compile = (
     return undefined;
   };
 
+  /** The text `node` is, if it is known when compiling: a literal, or a module constant that is one. */
+  const knownString = (node: ts.Expression): string | undefined => {
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+      return node.text;
+    }
+    if (ts.isAsExpression(node) || ts.isParenthesizedExpression(node)) {
+      return knownString(node.expression);
+    }
+    const decl = ts.isIdentifier(node)
+      ? resolve(node)?.valueDeclaration
+      : undefined;
+    if (
+      decl &&
+      ts.isVariableDeclaration(decl) &&
+      decl.initializer &&
+      !enclosingFn(decl)
+    ) {
+      return knownString(decl.initializer);
+    }
+    return undefined;
+  };
+
   // Types, from TypeScript's.
 
   const structs = new Map<string, StructType>();
@@ -674,7 +741,80 @@ export const compile = (
   const sites = new Map<ts.CallExpression, Site>();
   const gridOf = new Map<ts.Symbol, Site>();
 
+  // What can run. A closure is a kind of its type only if the code that makes
+  // it can run, and a pass is compiled only if it can be dispatched. What
+  // runs is the top level of the module, what it exports, and each function of
+  // the module that something that runs names. So a module of shared closures,
+  // pasted into a program, gives the program the kinds it uses and no others.
+
+  /** The functions declared at the top of the module, not exported: they run when named. */
+  const declaredFns = new Map<ts.Symbol, FnNode>();
+  const exported = (node: ts.Node) =>
+    ts.canHaveModifiers(node) &&
+    !!ts
+      .getModifiers(node)
+      ?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword);
+  for (const statement of source.statements) {
+    if (exported(statement)) {
+      continue;
+    }
+    if (ts.isFunctionDeclaration(statement) && statement.name) {
+      const symbol = checker.getSymbolAtLocation(statement.name);
+      if (symbol) {
+        declaredFns.set(symbol, statement);
+      }
+    }
+    if (ts.isVariableStatement(statement)) {
+      for (const declaration of statement.declarationList.declarations) {
+        const symbol = ts.isIdentifier(declaration.name)
+          ? checker.getSymbolAtLocation(declaration.name)
+          : undefined;
+        if (
+          symbol &&
+          declaration.initializer &&
+          isFn(declaration.initializer)
+        ) {
+          declaredFns.set(symbol, declaration.initializer);
+        }
+      }
+    }
+  }
+  const deferred = new Set<ts.Node>(declaredFns.values());
+  const live = new Set<ts.Node>();
+  const walk = (node: ts.Node): void => {
+    if (deferred.has(node)) {
+      return;
+    }
+    if (
+      ts.isIdentifier(node) &&
+      reads(node) &&
+      !(ts.isFunctionDeclaration(node.parent) && node.parent.name === node)
+    ) {
+      const symbol = resolve(node);
+      const fn = symbol && declaredFns.get(symbol);
+      if (fn && !live.has(fn)) {
+        live.add(fn);
+        ts.forEachChild(fn, walk);
+      }
+    }
+    ts.forEachChild(node, walk);
+  };
+  ts.forEachChild(source, walk);
+
+  /** Whether the code `node` is part of can run. */
+  const runs = (node: ts.Node) => {
+    for (let parent = node.parent; parent; parent = parent.parent) {
+      if (deferred.has(parent)) {
+        return live.has(parent);
+      }
+    }
+    return true;
+  };
+
   const collect = (node: ts.Node) => {
+    if (isFn(node) && deferred.has(node) && !live.has(node)) {
+      return;
+    }
     if (ts.isCallExpression(node) && builtin(node.expression) === "compute") {
       const [size, kernel] = node.arguments;
       if (
@@ -772,6 +912,7 @@ export const compile = (
         fn &&
         !called &&
         !tag &&
+        runs(node) &&
         !ts.isExportSpecifier(parent) &&
         !ts.isTypeQueryNode(parent)
       ) {
@@ -801,7 +942,13 @@ export const compile = (
 
   // --- Declarations -----------------------------------------------------------
 
-  const declareRecord = (m: Module, name: string, fields: Field[]) => {
+  const declareRecord = (
+    m: Module,
+    name: string,
+    fields: Field[],
+    /** For `Values`, when it is a uniform buffer. */
+    uniform = false,
+  ) => {
     if (m.decls.get(name)) {
       return;
     }
@@ -810,7 +957,8 @@ export const compile = (
     const lines =
       kept.length > 0
         ? kept.map(
-            (field) => `  ${wgslName(field.name)}: ${typeName(m, field.type)},`,
+            (field) =>
+              `  ${uniform ? uniformAttributes(field.type) : ""}${wgslName(field.name)}: ${typeName(m, field.type)},`,
           )
         : ["  _pad: u32,"];
     m.decls.set(name, `struct ${name} {\n${lines.join("\n")}\n}`);
@@ -1366,20 +1514,29 @@ export const compile = (
     return { code: result, type: yes.type };
   };
 
-  /** `[a, b]` where TypeScript sees a tuple: a WGSL array. */
-  const tupleLiteral = (cx: Cx, node: ts.ArrayLiteralExpression): Value => {
+  /** `[a, b]` where TypeScript sees a tuple, or `tuple(a, b)`: a WGSL array. */
+  const tupleLiteral = (
+    cx: Cx,
+    node: ts.ArrayLiteralExpression | ts.CallExpression,
+  ): Value => {
     const contextual = checker.getContextualType(node);
-    const type = fromTs(
-      checker.getNonNullableType(contextual ?? checker.getTypeAtLocation(node)),
-      node,
-    );
+    const asked = contextual && checker.getNonNullableType(contextual);
+    // A literal is typed by where it stands. A call to `tuple` has a type of
+    // its own, unless where it stands asks for a tuple: of integers, say.
+    const given =
+      ts.isCallExpression(node) && !(asked && checker.isTupleType(asked))
+        ? checker.getTypeAtLocation(node)
+        : (asked ??
+          checker.getNonNullableType(checker.getTypeAtLocation(node)));
+    const type = fromTs(given, node);
     if (type.k !== "array") {
       return fail(
         node,
         "an array made on the GPU is a tuple: give it a tuple type, such as [number, number]",
       );
     }
-    const items = node.elements.map((item) => {
+    const elements = ts.isCallExpression(node) ? node.arguments : node.elements;
+    const items = elements.map((item) => {
       if (ts.isSpreadElement(item)) {
         return fail(item, "a tuple on the GPU lists its items");
       }
@@ -1510,6 +1667,29 @@ export const compile = (
     const name = builtin(callee);
     if (name === "useCompute") {
       return { code: "_ctx", type: CTX };
+    }
+    if (name === "tuple") {
+      return tupleLiteral(cx, node);
+    }
+    if (name === "color") {
+      // A string has no place on the GPU: a color known when compiling is
+      // pasted in as the vector it is.
+      const [value] = node.arguments;
+      const text = value && knownString(value);
+      if (text === undefined) {
+        return fail(
+          node,
+          "on the GPU, color() takes a name or hex known when compiling: a literal, or a constant of the module",
+        );
+      }
+      let rgba: ReturnType<typeof color>;
+      try {
+        rgba = color(text as Color);
+      } catch {
+        return fail(node, `not a color: ${text}`);
+      }
+      const parts = [rgba.x, rgba.y, rgba.z, rgba.w].map(number);
+      return { code: `vec4f(${parts.join(", ")})`, type: VEC4 };
     }
     let args = node.arguments.map((arg) => expr(cx, arg));
     const converted = { u32: U32, i32: I32, f32: F32 }[name ?? ""];
@@ -2678,7 +2858,10 @@ export const compile = (
       ? `vec2u(${site.width}u, ${site.height}u)`
       : "vec2u(_values._size)";
 
-    m.decls.set("Ctx", "struct Ctx {\n  p: vec2f,\n  screen: vec2f,\n}");
+    m.decls.set(
+      "Ctx",
+      "struct Ctx {\n  globalInvocationId: vec2f,\n  gridSize: vec2f,\n}",
+    );
     const kernelScope = new Scope(scope);
     const [cell] = site.kernel.parameters;
     if (cell) {
@@ -2703,14 +2886,25 @@ export const compile = (
       m.buffers.set(grid.global, gridTypes.get(grid.global)!);
     }
     const bindings = [...m.buffers.keys()];
+    // What the pass captured that is not an array goes to a uniform buffer,
+    // unless its layout only fits a storage buffer: then it is one more.
+    const uniform = fitsUniform(values);
+    const kept = values.length > 0 && !uniform;
+    const bound = 1 + bindings.length + (kept ? 1 : 0);
+    if (bound > MAX_BUFFERS) {
+      return fail(
+        site.call,
+        `this pass binds ${bound} storage buffers, and a GPU allows ${MAX_BUFFERS}: what it computes, ${bindings.join(", ")}${kept ? ", and the values it captured" : ""}`,
+      );
+    }
     const buffers = bindings.map(
       (global, i) =>
         `@group(0) @binding(${i + 1}) var<storage, read> ${global}: array<${typeName(m, m.buffers.get(global)!)}>;`,
     );
     if (values.length > 0) {
-      declareRecord(m, "Values", values);
+      declareRecord(m, "Values", values, uniform);
       buffers.push(
-        `@group(0) @binding(${bindings.length + 1}) var<storage, read> _values: Values;`,
+        `@group(0) @binding(${bindings.length + 1}) var<${uniform ? "uniform" : "storage, read"}> _values: Values;`,
       );
     }
     declareElements(m);
@@ -2726,7 +2920,7 @@ export const compile = (
         "    return;",
         "  }",
         "  let _cell = vec2f(f32(id.x), f32(id.y));",
-        "  let _ctx = Ctx(_cell + 0.5, vec2f(_size));",
+        "  let _ctx = Ctx(_cell, vec2f(_size));",
         ...main.out,
         `  _out[id.y * _size.x + id.x] = ${result.code};`,
         "}",
@@ -2741,7 +2935,12 @@ export const compile = (
       grids,
       bindings,
       ...(values.length > 0
-        ? { values: { layout: recordLayout(values) } }
+        ? {
+            values: {
+              layout: uniform ? uniformLayout(values) : recordLayout(values),
+              uniform,
+            },
+          }
         : {}),
     };
   };

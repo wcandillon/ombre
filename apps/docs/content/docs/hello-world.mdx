@@ -1,10 +1,11 @@
 ---
 title: Hello World
-description: Install Rétine, and draw a circle with a closure that crosses from the CPU to the GPU.
+description: Your first Rétine program
 ---
 
 Rétine is a small language inside TypeScript, compiled ahead of time to JavaScript and WGSL.
-You write one program: part of it runs on the CPU, part of it on the GPU, and a function made on one side can be called on the other.
+You write a single program, and its execution crosses two boundaries: from the CPU to the GPU, and from one GPU pass to the next.
+Two pieces of syntax tell the compiler about them, one for each question it has to answer: `"use gpu"` says **where** a function runs, and JSX says **when** a call is made.
 
 ## Install
 
@@ -14,90 +15,39 @@ npm install @wcandillon/retine
 
 ## A first program
 
-A program is one file. This one draws a circle:
+A program is one file. This one draws a flower:
 
-![A circle filled with a gradient](/images/circle.png)
-
-```tsx
-// hello.tsx
-import {
-  compute,
-  length,
-  mix,
-  saturate,
-  useCompute,
-  vec2,
-  vec4,
-  type Vec2,
-  type Vec4,
-} from "@wcandillon/retine";
-
-// A shape is a function of a position that returns a distance.
-// A shade is a function of a position that returns a color.
-type Shape = (p: Vec2) => number;
-type Shade = (uv: Vec2) => Vec4;
-
-interface Drawing {
-  shape: Shape;
-  shade: Shade;
-}
-
-// Closures: the props are bound on the CPU, the position on the GPU.
-const circle = ({ c, r }: { c: Vec2; r: number }): Shape => (p) => {
-  "use gpu";
-  return length(p - c) - r;
-};
-
-const gradient = ({ start, end }: { start: Vec4; end: Vec4 }): Shade => (uv) => {
-  "use gpu";
-  return mix(start, end, uv.x);
-};
-
-// A component: it runs once per pixel, in the pass that renders it.
-const Drawings = ({ drawings }: { drawings: Drawing[] }) => {
-  "use gpu";
-  const { p, screen } = useCompute();
-  let dst = vec4(1, 1, 1, 1);
-  for (const { shape, shade } of drawings) {
-    dst = mix(dst, shade(p / screen), saturate(0.5 - shape(p)));
-  }
-  return dst;
-};
-
-// Called on the CPU. The scene is data.
-export const render = () => {
-  const drawings: Drawing[] = [
-    {
-      shape: circle({ c: vec2(128, 128), r: 64 }),
-      shade: gradient({ start: vec4(0, 1, 1, 1), end: vec4(1, 0, 1, 1) }),
-    },
-  ];
-  return compute([256, 256], () => <Drawings drawings={drawings} />);
-};
-```
+<Playground program="hello" alt="A pink flower of eight petals, with a yellow heart, on paper" />
 
 It has three parts.
 
 ### A closure
 
-`circle({ c, r })` is called on the CPU, with a center and a radius.
+`flower({ c, r, petals, turn })` is called on the CPU, with a center, a length, a number of petals and an angle.
 The function it returns is marked `"use gpu"`: it runs on the GPU, once per pixel.
-It is a closure: it remembers `c` and `r`, and takes them with it across the boundary.
+It is a closure: it remembers `c`, `r`, `petals` and `turn`, and takes them with it across the boundary.
 
-Two parameter lists, two computers: `{ c, r }` is bound on the CPU, `p` on the GPU.
+On the GPU it measures how far the pixel is from the flower.
+It turns the pixel onto the nearest petal, and a petal is what two discs share: the larger of the distances to each.
+
+Two parameter lists, two computers: `{ c, r, petals, turn }` is bound on the CPU, `p` on the GPU.
+Read `flower(props)(p)` as one function, partially applied at the boundary.
+
+`circle` is the heart of the flower. `radial` and `solid` cross the same way, with colors.
+[`color`](./types.mdx#colors) makes them from hex, on the CPU: a string has no place on the GPU, a vector does.
 
 ### A component
 
 `Drawings` is a function of props, marked `"use gpu"`.
-`useCompute()` gives it the pixel it runs for: `p` is its center, `screen` the size of the picture.
-It loops over the scene, and calls each closure.
+`useCompute()` gives it the invocation it runs as: `globalInvocationId` is its pixel, and `p`, the center of that pixel, is `globalInvocationId + 0.5` ([what it reads](./components.mdx#what-usecompute-reads)).
+It starts from the paper, loops over the scene, and calls each closure: the shape says how much of the pixel it covers, the shade which color.
 
 ### A pass
 
 `compute` runs a function on the GPU, once per cell of a grid: here, the 256 by 256 pixels of the picture.
 What it computes is a [`Grid`](./types.mdx#grids), here a `Grid<Vec4>`: one color per cell, kept on the GPU until it is read.
-That function returns an element, `<Drawings drawings={drawings} />`, and the pass renders it.
-`drawings` is used from the CPU code around it, so it is captured and uploaded when the pass runs.
+That function returns an element, `<Drawings drawings={drawings} paper={paper} />`, and the pass renders it.
+`drawings` and `paper` are used from the CPU code around it, so they are captured and uploaded when the pass runs.
 
 ## Setting up a project
 
@@ -162,28 +112,66 @@ The [playground](#try-it-in-the-playground) draws a pass straight from its GPU b
 
 ## The scene is data
 
-Give `render` the time, and the circle moves:
+Give `render` the time, and the flower turns:
 
 ```tsx
 export const render = (time: number) => {
+  const c = vec2(128, 128);
   const drawings: Drawing[] = [
     {
-      shape: circle({ c: vec2(128 + 48 * Math.cos(time), 128), r: 64 }),
-      shade: gradient({ start: vec4(0, 1, 1, 1), end: vec4(1, 0, 1, 1) }),
+      shape: flower({ c, r: 110, petals: 8, turn: time }),
+      shade: radial({ c, r: 110, inner: color("#ff3399"), outer: color("#ff9ad5") }),
+    },
+    {
+      shape: circle({ c, r: 25 }),
+      shade: solid({ color: color("#ffc200") }),
     },
   ];
-  return compute([256, 256], () => <Drawings drawings={drawings} />);
+  const paper = color("#efeee8");
+  return compute([256, 256], () => <Drawings drawings={drawings} paper={paper} />);
 };
 ```
 
 Every frame makes new closures, and a pass uploads them.
 Nothing is recompiled: the shader was written once, when the app was built.
-A second circle is one more item in the array. A new kind of shape, a box for instance, is a new shader.
+A second flower is two more items in the array. A new kind of shape, a star for instance, is a new shader.
+Shaders are compiled ahead of time, so they cannot be recompiled while the app runs. If you need runtime compilation, [let us know](https://github.com/wcandillon/retine/issues).
+
+## The second boundary
+
+The flower crossed one boundary, from the CPU to the GPU.
+The other one is between a GPU pass and the next, and its syntax is JSX: an element such as `<Drawings drawings={tiled} />` is a function and its props, invoked in the next pass.
+
+```tsx
+// Pass one, per tile: keep the drawings that touch the tile.
+const Tile = ({ tile, drawings, paper }: { tile: Vec2; drawings: Drawing[]; paper: Vec4 }) => {
+  "use gpu";
+  const tiled = drawings.filter(({ shape }) => touches(shape, tile));
+  return <Drawings drawings={tiled} paper={paper} />;
+};
+
+const tiles = compute([16, 16], (tile) => <Tile tile={tile} drawings={drawings} paper={paper} />);
+// Pass two, per pixel: render what its tile kept.
+const image = await compute([256, 256], (p) => {
+  "use gpu";
+  return tiles.at(p / 16);
+});
+```
+
+`Tile` draws nothing: it hands what it kept to the next pass, which renders it.
+Read the whole program as one function, partially applied at each boundary: `flower(props)(p)` across the CPU and the GPU, and `Drawings(props)(p)` across passes.
+
+[Components](./components.mdx#two-passes) builds this program step by step, with sixty flowers.
 
 ## Try it in the playground
 
 The [playground](https://wcandillon.github.io/retine/examples/hello-world) has every example, next to the picture it draws.
+They build on each other, from this flower to a pond in the rain: one feature at a time.
 The tabs under the picture show what the compiler made of it: the WGSL of each pass, and the JavaScript left on the CPU.
+
+From [Flowers](https://wcandillon.github.io/retine/examples/flowers) on, an example writes out what it teaches and imports what an earlier one taught: the shapes from `./flowers`, the page of cards from `./cards`, Hello World's drawings from `./drawings`.
+Rétine has no imports yet: the playground pastes those modules into the program before it compiles it.
+Each one has a tab next to the program, where it can be edited too.
 
 The site runs the examples as they were compiled when it was built.
 To edit them, run the playground locally: it compiles each program as you type, in its dev server, since the compiler needs TypeScript's type checker.
@@ -194,27 +182,41 @@ yarn workspace example dev
 
 ### A playground program
 
-A playground program exports `render(time, mouse, size)`:
+A playground program exports `render`, called every frame with a [`RenderContext`](https://github.com/wcandillon/retine/blob/main/packages/retine/src/context.ts):
 
-- `time` is in seconds.
-- `mouse` is the pointer over the picture: `{ x, y, down }`, in the picture's pixels from the top left.
-- `size` is the side of the picture, in device pixels. A program draws at that size for a sharp picture, or smaller when it cannot afford it.
+```tsx
+export const render = ({ time, frame, mouse, width, height, scale }: RenderContext) => ...
+```
+
+- `time` is in seconds, and `frame` counts the frames from 0.
+- The picture is 16:9. A scene is laid out in units of a 1080p picture, 1920 by 1080, whatever its size in pixels.
+- `mouse` is the pointer over the picture: `{ x, y, down }`, in those units, from the top left.
+- `width` and `height` are the size of the picture, in device pixels. A program draws at that size for a sharp picture, or smaller when it cannot afford it.
+- `scale` turns units into pixels: `height / 1080`.
+
+A scene in units does not change with the size of the picture: the pixel does. A component turns it into units, and the distance back into pixels for a one-pixel edge:
+
+```tsx
+const { globalInvocationId } = useCompute();
+const q = (globalInvocationId + 0.5) / scale;
+dst = mix(dst, shade(q), saturate(0.5 - shape(q) * scale));
+```
 
 It returns a pass, or an object of passes to see several pictures side by side, each under its key:
 
 ```tsx
-return { "What the pixels render": image, "What each tile kept": tiles };
+return { "What the pixels draw": image, "What each tile picked": tiles };
 ```
 
 A pass of colors (`Vec4`) is drawn straight from its GPU buffer: nothing is read back.
 A pass of elements is read back and drawn as one color per component.
 
-Each example has a link named after it, to share it: `/examples/hello-world`, `/examples/iris`.
+Each example has a link named after it, to share it: `/examples/hello-world`, `/examples/garden`.
 
 ## Where to go next
 
 - **[Compiler](./compiler.mdx)**: how a program is compiled when your app is built, and what it becomes.
-- **[Use cases](./use-cases.mdx)**: what the language is good at, from tile binning to fluids.
+- **[Use cases](./use-cases.mdx)**: what the language is good at, from tile binning to simulations.
 - **[Types](./types.mdx)**: the compiler reads the types of your program, so the layout of what crosses is never written twice.
 - **[Components](./components.mdx)**: a function of props that a pass renders, once per cell. A pass can hand the rest of the program to the next one.
 - **[Closures](./closures.mdx)**: how a function that captures values on the CPU gets called on the GPU.

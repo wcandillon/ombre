@@ -1,19 +1,14 @@
 import blackHole from "../examples/black-hole.tsx?raw";
-import buddhabrot from "../examples/buddhabrot.tsx?raw";
-import coneMarch from "../examples/cone-march.tsx?raw";
-import deJong from "../examples/de-jong.tsx?raw";
-import film from "../examples/film.tsx?raw";
-import fluid from "../examples/fluid.tsx?raw";
-import ghostedO from "../examples/ghosted-o.tsx?raw";
+import cards from "../examples/cards.tsx?raw";
+import flowers from "../examples/flowers.tsx?raw";
+import fourFlowers from "../examples/four-flowers.tsx?raw";
 import hello from "../examples/hello.tsx?raw";
+import holofoilDice from "../examples/holofoil-dice.tsx?raw";
 import infinitePong from "../examples/infinite-pong.tsx?raw";
-import iris from "../examples/iris.tsx?raw";
-import jumpFlood from "../examples/jump-flood.tsx?raw";
-import pick from "../examples/pick.tsx?raw";
-import primitives from "../examples/primitives.tsx?raw";
-import reactionDiffusion from "../examples/reaction-diffusion.tsx?raw";
-import solar from "../examples/solar.tsx?raw";
-import tiles from "../examples/tiles.tsx?raw";
+import misprint from "../examples/misprint.tsx?raw";
+import rayMarching from "../examples/ray-marching.tsx?raw";
+import spaced from "../examples/spaced.tsx?raw";
+import voxelFlow from "../examples/voxel-flow.tsx?raw";
 
 import { slug } from "./links";
 
@@ -28,102 +23,98 @@ export interface Example {
   source: string;
 }
 
+/**
+ * The modules examples import, by the name they import them with. Rétine has
+ * no imports yet: the compiler is handed the modules pasted into the program.
+ */
+export const modules: Record<string, string> = {
+  "./flowers": flowers,
+  "./cards": cards,
+};
+
+/** The names of the modules `text` imports: `./flowers`. */
+const importedBy = (text: string) =>
+  [...text.matchAll(/^import\s*\{[^}]*\}\s*from\s*"(\.\/[\w-]+)";?/gm)].map(
+    ([, name]) => name,
+  );
+
+/**
+ * The modules a program imports, and those they import, with their texts:
+ * `texts` holds them as they are being edited. The program's own first.
+ */
+export const importsOf = (source: string, texts = modules) => {
+  const found: string[] = [];
+  const visit = (text: string) => {
+    for (const name of importedBy(text)) {
+      if (!found.includes(name) && texts[name] !== undefined) {
+        found.push(name);
+        visit(texts[name]);
+      }
+    }
+  };
+  visit(source);
+  return found.map((name) => [name, texts[name]] as const);
+};
+
+// Hello World and Ray Marching first, then the flowers, then shaders forked
+// from compute.toys.
 export const examples: Example[] = [
   {
     id: "hello",
     name: "Hello World",
-    title: "A closure, in one pass",
+    title: "One flower: a closure, in one pass",
     source: hello,
   },
   {
-    id: "tiles",
-    name: "Tiles",
-    title: "Two passes: tiles, then pixels",
-    source: tiles,
+    id: "ray-marching",
+    name: "Ray Marching",
+    title:
+      "Ray Marching: distance functions to primitives, antialiased only on the edges, in a second pass",
+    source: rayMarching,
   },
   {
-    id: "pick",
-    name: "Pick",
-    title: "A tile picks its component",
-    source: pick,
+    id: "four-flowers",
+    name: "Flowers",
+    title: "Flowers: shapes combined like numbers",
+    source: fourFlowers,
   },
   {
-    id: "cone-march",
-    name: "Cone marching",
-    title: "Ray marching in two passes: a cone per tile",
-    source: coneMarch,
-  },
-  {
-    id: "reaction-diffusion",
-    name: "Reaction-diffusion",
-    title: "Reaction-diffusion: sixteen passes per frame",
-    source: reactionDiffusion,
-  },
-  {
-    id: "jump-flood",
-    name: "Jump flooding",
-    title: "Jump flooding: nine passes, one kernel",
-    source: jumpFlood,
-  },
-  {
-    id: "fluid",
-    name: "Fluid",
-    title: "Fluid: twenty-five passes per frame",
-    source: fluid,
-  },
-  {
-    id: "film",
-    name: "Film membranes",
-    title: "Film membranes: 4096 particles, drag to orbit",
-    source: film,
-  },
-  {
-    id: "solar",
-    name: "Solar",
-    title: "Solar: a glow over noise, in one pass",
-    source: solar,
-  },
-  {
-    id: "ghosted-o",
-    name: "Ghosted O",
-    title: "Ghosted O: a ring blurred in closed form",
-    source: ghostedO,
-  },
-  {
-    id: "primitives",
-    name: "Primitives",
-    title: "Primitives: twenty-two solids, shadows and occlusion",
-    source: primitives,
-  },
-  {
-    id: "buddhabrot",
-    name: "Buddhabrot",
-    title: "Buddhabrot: orbits sorted by pixel, no atomics",
-    source: buddhabrot,
-  },
-  {
-    id: "black-hole",
-    name: "Black hole",
-    title: "Black hole: particles in curved space, drag to orbit",
-    source: blackHole,
-  },
-  {
-    id: "de-jong",
-    name: "De Jong attractor",
-    title: "De Jong attractor: half a million strokes, sorted by tile",
-    source: deJong,
+    id: "misprint",
+    name: "Misprint",
+    title: "Misprint: four inks that multiply",
+    source: misprint,
   },
   {
     id: "infinite-pong",
     name: "Infinite Pong",
-    title: "Infinite Pong: six balls claim a board, three passes per frame",
+    title: "Infinite Pong: each ball paints the board, a step is two passes",
     source: infinitePong,
   },
   {
-    id: "iris",
-    name: "Iris",
-    title: "Iris: an eye that follows the pointer, in one pass",
-    source: iris,
+    id: "black-hole",
+    name: "Black Hole",
+    title:
+      "Black Hole: 16384 particles, each tile keeps the discs that reach it",
+    source: blackHole,
+  },
+  {
+    id: "spaced",
+    name: "Spaced",
+    title: "Spaced: a tunnel of jittered spheres, in one pass",
+    source: spaced,
+  },
+  {
+    id: "holofoil-dice",
+    name: "Holofoil Dice",
+    title: "Holofoil Dice: a die marched three times, once per channel",
+    source: holofoilDice,
+  },
+  {
+    id: "voxel-flow",
+    name: "Voxel Flow",
+    title:
+      "Voxel Flow: a cube of voxels flows into itself, the scatter turned into a gather",
+    source: voxelFlow,
   },
 ];
 

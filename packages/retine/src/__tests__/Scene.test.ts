@@ -72,6 +72,40 @@ test("a new scene compiles nothing", async () => {
   expect(stats.modules).toBe(before);
 });
 
+describe("buffers", () => {
+  test("a pass that runs again creates one: its grid", async () => {
+    await scene.onePass(scatter(5, () => 30));
+    const before = stats.buffers;
+    for (let i = 0; i < 4; i++) {
+      await scene.onePass(scatter(5, (j) => 10 + i + j));
+    }
+    // The scene is written again, in the buffer the pass keeps.
+    expect(stats.buffers - before).toBeLessThanOrEqual(4);
+    // A longer scene needs a longer buffer.
+    await scene.onePass(scatter(6, () => 30));
+    expect(stats.buffers - before).toBeLessThanOrEqual(6);
+  });
+
+  test("two passes create three: their grids, and the scene the second reads", async () => {
+    await scene.twoPass(scatter(5, () => 30)).image;
+    const before = stats.buffers;
+    for (let i = 0; i < 4; i++) {
+      await scene.twoPass(scatter(5, (j) => 10 + i + j)).image;
+    }
+    expect(stats.buffers - before).toBeLessThanOrEqual(12);
+  });
+
+  test("a grid reads the scene it was computed from, whatever its pass uploaded since", async () => {
+    const a = scatter(60, (i) => 3 + (i % 9));
+    const b = scatter(60, (i) => 12 - (i % 9));
+    // Both tile passes run before either pixel pass.
+    const [imageA, imageB] = await Promise.all([scene.slowTwoPass(a), scene.slowTwoPass(b)]);
+    expect(differing((await scene.onePass(a)).values, imageA.values)).toBe(0);
+    expect(differing((await scene.onePass(b)).values, imageB.values)).toBe(0);
+    expect(differing(imageA.values, imageB.values)).toBeGreaterThan(0);
+  });
+});
+
 test("a tile list is full at 16 drawings: the rest is dropped", async () => {
   const dense = scatter(400, (i) => 2 + (i % 4));
   const one = await scene.onePass(dense);

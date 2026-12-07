@@ -5,6 +5,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 
 import { compile } from "../../packages/retine/src/compiler";
+import { inline, isProgram } from "../../packages/retine/src/inline";
 import type { Manifest } from "../../packages/retine/src/layout";
 
 import { RUNTIME, slug } from "./src/lib/links";
@@ -22,32 +23,49 @@ const kernelsOf = (manifest: Manifest) =>
   }));
 
 /**
- * The playground's compiler. The page posts the text of a program to
- * /compile and gets its two halves back: the JavaScript to run, and the WGSL
- * of each pass. The compiler needs TypeScript's type checker, so it runs
- * here, in the dev server, and not in the page.
+ * The playground's compiler. The page posts the text of a program, and of the
+ * modules it imports, to /compile and gets its two halves back: the
+ * JavaScript to run, and the WGSL of each pass. The compiler needs
+ * TypeScript's type checker, so it runs here, in the dev server, and not in
+ * the page.
  */
 const playground = (): Plugin => ({
   name: "retine-playground",
   configureServer(server) {
     server.middlewares.use("/compile", (req, res) => {
-      let source = "";
-      req.on("data", (chunk) => (source += chunk));
+      let body = "";
+      req.on("data", (chunk) => (body += chunk));
       req.on("end", () => {
-        const file = path.resolve(__dirname, ".retine/playground.tsx");
-        fs.mkdirSync(path.dirname(file), { recursive: true });
-        fs.writeFileSync(file, source);
+        // The program is compiled as if it were next to the examples, where
+        // the modules it imports are. Nothing is written there.
+        const file = path.join(examples, "playground.tsx");
         // The program is loaded from a blob, where a bare module name
         // resolves to nothing: it imports the language by its URL here.
         const runtime = `http://${req.headers.host}/@fs${retine}/index.ts`;
         res.setHeader("Content-Type", "application/json");
         try {
-          const { js, manifest } = compile(file, { runtime });
+          // The program, and the modules it imports as they are being
+          // edited, by the name it imports them with: `./flowers`.
+          const { source, modules = {} } = JSON.parse(body) as {
+            source: string;
+            modules?: Record<string, string>;
+          };
+          const texts = Object.fromEntries(
+            Object.entries(modules)
+              .filter(([name]) => /^\.\/[\w-]+$/.test(name))
+              .map(([name, text]) => [path.join(examples, `${name.slice(2)}.tsx`), text]),
+          );
+          const { js, manifest } = compile(file, {
+            runtime,
+            source: inline(file, source, texts),
+          });
           res.end(JSON.stringify({ js, kernels: kernelsOf(manifest), runtime }));
         } catch (error) {
           const message = String((error as Error).message);
           res.end(
-            JSON.stringify({ error: message.replaceAll(`${__dirname}/`, "") }),
+            JSON.stringify({
+              error: message.replaceAll(`${examples}/`, "").replaceAll(`${__dirname}/`, ""),
+            }),
           );
         }
       });
@@ -94,9 +112,12 @@ const precompiled = (): Plugin => {
         fs
           .readdirSync(examples)
           .filter((file) => file.endsWith(".tsx"))
+          .filter((file) => isProgram(path.join(examples, file)))
           .map((file) => {
-            const { js, manifest } = compile(path.join(examples, file), {
+            const at = path.join(examples, file);
+            const { js, manifest } = compile(at, {
               runtime: RUNTIME,
+              source: inline(at),
             });
             const id = file.replace(/\.tsx$/, "");
             return [id, { js, kernels: kernelsOf(manifest), runtime: RUNTIME }];
@@ -117,7 +138,9 @@ const precompiled = (): Plugin => {
       const names = [...list.matchAll(/^ {4}name: "([^"]+)",$/gm)].map(
         ([, name]) => name,
       );
-      const files = fs.readdirSync(examples).filter((f) => f.endsWith(".tsx"));
+      const files = fs
+        .readdirSync(examples)
+        .filter((f) => f.endsWith(".tsx") && isProgram(path.join(examples, f)));
       if (names.length !== files.length) {
         this.error(
           `${names.length} names in src/lib/examples.ts for ${files.length} examples`,

@@ -34,10 +34,11 @@ const gradient = ({ start, end }: { start: Vec4; end: Vec4 }): Fill => (uv) => {
 // A component: it runs once per pixel, in the pass that renders it.
 const Drawings = ({ drawings }: { drawings: Drawing[] }) => {
   "use gpu";
-  const { p, screen } = useCompute();
+  const { globalInvocationId, gridSize } = useCompute();
+  const p = globalInvocationId + 0.5;
   let dst = vec4(1, 1, 1, 1);
   for (const { shape, shade } of drawings) {
-    dst = mix(dst, shade(p / screen), saturate(0.5 - shape(p)));
+    dst = mix(dst, shade(p / gridSize), saturate(0.5 - shape(p)));
   }
   return dst;
 };

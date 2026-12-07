@@ -2,4 +2,5 @@
 export { KernelOnCpu } from "./kernel-on-cpu";
 export { PassGraph } from "./pass-graph";
 export { Portability } from "./portability";
+export { ProgramPasses } from "./program-passes";
 export { ProgramSplit } from "./program-split";

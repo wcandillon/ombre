@@ -2,6 +2,8 @@ import fs from "fs";
 import path from "path";
 
 import { compile } from "../../compiler";
+import { inline } from "../../inline";
+import type { RenderContext } from "../../context";
 import type { Manifest } from "../../layout";
 
 interface Color {
@@ -19,10 +21,12 @@ export interface Tile {
 
 /**
  * Compiles a program and loads its CPU half. `file` is relative to the
- * package. Both halves are written to .retine/, to be read when a test fails.
+ * package. A module it imports from next to it is inlined, as the playground
+ * does. Both halves are written to .retine/, to be read when a test fails.
  */
 export const load = async (file: string) => {
-  const { js, manifest } = compile(path.resolve(".", file));
+  const at = path.resolve(".", file);
+  const { js, manifest } = compile(at, { source: inline(at) });
   const out = path.resolve(".retine", path.basename(file).replace(/\.tsx?$/, ".mjs"));
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, js);
@@ -33,6 +37,22 @@ export const load = async (file: string) => {
   const program: any = await import(out);
   return { program, manifest: manifest as Manifest, js };
 };
+
+/**
+ * What the tests give the `render` of a program, at the `frame`th frame: a
+ * 16:9 picture, 216 pixels high, 60 frames a second, and the pointer away.
+ */
+export const contextAt = (
+  frame: number,
+  mouse: RenderContext["mouse"] = { x: 0, y: 0, down: false },
+): RenderContext => ({
+  time: frame / 60,
+  frame,
+  mouse,
+  width: 384,
+  height: 216,
+  scale: 216 / 1080,
+});
 
 /** The colors a pass computed, as an 8-bit image. */
 export const toImage = ({ width, height, values }: { width: number; height: number; values: unknown[] }) => {
@@ -56,17 +76,27 @@ export const differing = (a: unknown[], b: unknown[]) =>
 /**
  * A picture of what a tile pass kept, one square per tile: white where a tile
  * hands its pixels another component than `Drawings`, darker the more
- * drawings it kept.
+ * drawings it kept. When no tile keeps drawings, a square is in the color of
+ * its component, as the playground shows it.
  */
 export const tileImage = ({ width, height, values }: { width: number; height: number; values: unknown[] }, scale = 8) => {
   const tiles = values as Tile[];
   const most = Math.max(1, ...tiles.map((tile) => tile.props.drawings?.length ?? 0));
+  const drawn = tiles.some((tile) => tile.props.drawings !== undefined);
+  const components = [...new Set(tiles.map((tile) => tile.component))].sort();
+  const palette = [[37, 99, 235], [234, 179, 8], [22, 163, 74], [220, 38, 38]];
   const data = new Uint8ClampedArray(width * scale * height * scale * 4);
   for (let y = 0; y < height * scale; y++) {
     for (let x = 0; x < width * scale; x++) {
       const tile = tiles[Math.floor(y / scale) * width + Math.floor(x / scale)];
       const kept = tile.props.drawings?.length;
-      const color = kept === undefined ? [255, 255, 255] : kept === 0 ? [226, 232, 240] : [37, 99, 235].map((c) => Math.round(c + (255 - c) * (1 - kept / most) * 0.7));
+      const color = !drawn
+        ? palette[components.indexOf(tile.component) % palette.length].map((c) => Math.round(c + (255 - c) * 0.35))
+        : kept === undefined
+          ? [255, 255, 255]
+          : kept === 0
+            ? [226, 232, 240]
+            : [37, 99, 235].map((c) => Math.round(c + (255 - c) * (1 - kept / most) * 0.7));
       data.set([...color, 255], (y * width * scale + x) * 4);
     }
   }

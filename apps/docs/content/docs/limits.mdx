@@ -14,10 +14,10 @@ Rétine supports what its examples and tests use, and little more.
 - **Vectors:** `Vec2`, `Vec3`, `Vec4`, with their constructors and swizzles. No integer vectors.
 - **Built-ins:** the usual ones of WGSL (`length`, `dot`, `normalize`, `mix`, `clamp`, `smoothstep`, `sin`, `exp`...), and `mod`.
 - **Arrays:** `a[i]`, `for...of`, `length`, and `map`, `filter`, `some`, `every`, `findIndex` and `reduce` with a one-expression arrow. `reduce` takes an initial value. `map` works on a tuple and on what `filter` kept, not on a whole array. There is no `find`: it could find nothing, and the GPU has no `undefined`. See [Arrays](./arrays.mdx).
-- **Tuples:** `[number, number]`, `[Vec2, Vec2]`... become a WGSL `array<T, N>`, held in place. Their items have one type. They are read with `t[i]`, `const [a, b] = t`, `for...of`, `length` and the methods of arrays, and written with `t[i] = x`.
-- **Objects:** an object literal is a struct, typed by TypeScript: `return { dist, material }`. It lists every field, and holds no array. A tuple literal, `[a, b]`, needs a tuple type.
+- **Tuples:** `[number, number]`, `[Vec2, Vec2]`... become a WGSL `array<T, N>`, held in place. Their items have one type. They are read with `t[i]`, `const [a, b] = t`, `for...of`, `length` and the methods of arrays, and written with `t[i] = x`. `Tuple<T, N>` writes the type of one, up to 998 items: TypeScript counts to `N`.
+- **Objects:** an object literal is a struct, typed by TypeScript: `return { dist, flower }`. It lists every field, and holds no array. A tuple literal, `[a, b]`, needs a tuple type: `tuple(a, b)` does not.
 - **References:** an object passed to a function that changes it is passed as a pointer. A closure cannot change what it is passed, and what a pass captured cannot be changed.
-- **One module.** A program cannot import another program.
+- **One module.** A program can import types, but not a GPU function from another module: the compiler reads all its GPU code in one file. The playground has a trick for it: its examples import from `./flowers`, `./cards`, `./drawings` or `./paper`, and those modules are pasted at the end of the program before it is compiled ([`inline.ts`](https://github.com/wcandillon/retine/blob/main/packages/retine/src/inline.ts)). It is not part of the package. A name declared at the top of both is refused, rather than merged, and the top level of the program cannot read a constant of a module: it is declared after it.
 
 ## Lists have a capacity
 
@@ -36,12 +36,38 @@ The capacity is chosen when compiling, for every cell. A real version could coun
 
 ## Closures and elements
 
-- A closure is made on the CPU. It cannot capture an array, only a tuple. A function of the module, used as a value, is a closure that captured nothing.
+- A closure is made on the CPU. It cannot capture an array, only a tuple. It has no type parameter: the tuple it captures has one length. A function of the module, used as a value, is a closure that captured nothing.
 - An element is made on the GPU. JSX in CPU code is refused.
-- The kinds of a closure type are closed when compiling: a new kind is a new shader.
+- The kinds of a closure type are closed when compiling: a new kind is a new shader. A closure that no code that runs makes is not one of them.
+
+## Memory
+
+Rétine has no heap. Every array and every grid is a buffer of its own, and a closure holds what it captured in place.
+The generated WGSL reads well that way, and it has a cost.
+
+- **A pass binds 8 storage buffers at most.** One for what it computes, and one for each array and each grid it reads. A GPU allows 8 in a compute shader, unless the device is asked for more: that leaves 7 for arrays and grids. [`Values`](./manifest.mdx#what-a-pass-binds) is a uniform buffer, which is not one of them, unless it holds a tuple or a closure: then it takes one of the 7.
+- **An array that two passes capture is uploaded twice**, into two buffers.
+- **A closure is as large as all its kinds together.** A value of a function type has room for the captures of every kind, and fills its own: see [Function pointers](./closures.mdx#function-pointers). In [Garden](https://wcandillon.github.io/retine/examples/garden), a `Plant` has 4 kinds and takes 256 bytes, when its largest kind, a daisy, captures 80 and a leaf 32. Each plant of the garden pays for it, 272 bytes with its place, and a new kind makes them all larger.
+- **Buffers are created as a program runs.** `Values`, and an array only its own pass reads, live in a buffer the pass keeps: it is written again each time the pass runs. A grid gets a buffer each time its pass runs. So does an array a later pass reads: a grid computed earlier still points into the one before. Those two go to a later pass once nothing refers to the grid any more. The garbage collector decides when, so a program that runs every frame creates buffers every frame.
+
+The compiler refuses a pass that binds more than 8. This one reads eight grids:
+
+```
+sum.tsx:3:3 this pass binds 9 storage buffers, and a GPU allows 8: what it computes, grid_g0, grid_g1, grid_g2, grid_g3, grid_g4, grid_g5, grid_g6, grid_g7
+  compute([256, 256], (p) => {
+```
+
+A real version could have a heap: one buffer for everything the CPU writes, where a pointer is an offset.
+A closure would be its kind and a pointer to what it captured: 8 bytes, whatever the number of kinds.
+An array would be a pointer and a length, which a closure could capture.
+A pass would bind the heap, where it binds a buffer per array today.
+
+A heap does nothing for grids: the GPU writes them, and a shader cannot allocate.
+In the examples, a pass reads far more grids than arrays.
+Grids need memory with a lifetime the program states, a frame for instance, where the garbage collector decides today.
 
 ## Types and tooling
 
 - **Operators need `"use gpu"`.** `p / 16` on vectors only type-checks inside a function that carries the directive. It relies on [tsover](https://github.com/software-mansion-labs/tsover), a TypeScript that supports operator overloading.
-- **GPU code does not run on the CPU.** A component cannot be called from JavaScript, for hit testing for instance.
+- **GPU code does not run on the CPU.** A component cannot be called from JavaScript, for hit testing for instance. WGSL's functions do, `mix`, `normalize` or `cross`, but the operators on vectors do not: on the CPU, `a - b` is written `vec3(a.x - b.x, ...)`.
 - **The compiler needs Node.** It uses TypeScript's type checker, which is why the playground compiles in its dev server.

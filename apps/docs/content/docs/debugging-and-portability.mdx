@@ -47,14 +47,14 @@ When the GPU refuses a pass, the error names the pass and prints its WGSL with l
 Nothing is hidden in the runtime: the two halves are the program.
 
 - The [playground](./hello-world.mdx#try-it-in-the-playground) shows the WGSL of each pass and the JavaScript left on the CPU, next to the picture.
-- The tests write both halves of every program they compile to `packages/retine/.retine/`: `tiles.mjs`, `tiles.pass0.wgsl`, `tiles.pass1.wgsl`.
+- The tests write both halves of every program they compile to `packages/retine/.retine/`: for [Meadow](https://wcandillon.github.io/retine/examples/meadow), `meadow.mjs`, `meadow.pass0.wgsl` and `meadow.pass1.wgsl`.
 
 ### Captures are plain data
 
-On the CPU, a closure runs none of its body. `circle({ c, r })` is
+On the CPU, a closure runs none of its body. The flower of [Hello World](./hello-world.mdx), `flower({ c, r: 110, petals: 8, turn: 0 })`, is
 
 ```js
-{ $closure: 1, captures: { c: { x: 128, y: 128 }, r: 64 } }
+{ $closure: 1, captures: { c: { x: 128, y: 128 }, r: 110, petals: 8, turn: 0 } }
 ```
 
 A scene is an array of such records. It can be logged, compared, or saved as JSON.
@@ -62,7 +62,7 @@ A scene is an array of such records. It can be logged, compared, or saved as JSO
 ### The runtime can be watched
 
 - `trace.passes`: when it is an array, every pass that runs is added to it, with its kernel, the grid it computed, and whether the GPU refused it. The playground sets it for each frame.
-- `stats` counts the shader modules created and the passes dispatched. The tests read it, to check that a new scene compiles nothing.
+- `stats` counts the shader modules created, the passes dispatched and the buffers created. The tests read it, to check that a new scene compiles nothing, and that a pass that runs again creates one buffer: its grid.
 - Awaiting a grid reads it back on the CPU. `values` holds each cell, decoded by its layout; `data` holds the raw floats when a cell is an `f32`, a `vec2f` or a `vec4f`.
 
 ```ts
@@ -134,7 +134,7 @@ An error from the driver, or a line of WGSL in the playground, could then point 
 The output of the compiler is static: a JavaScript module, and a manifest of WGSL and JSON.
 The runtime asks its host for one thing, a `GPUDevice`, given once with `configure({ device })`, and the WebGPU globals such as `GPUBufferUsage`.
 
-- **Browsers** with WebGPU: the playground, and the eye on the home page of this site.
+- **Browsers** with WebGPU: the playground, and the flower on the home page of this site.
 - **Node**, through Dawn: every test.
 
 The compiler needs Node, but only when the app is built. What it outputs does not.

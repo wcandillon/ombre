@@ -44,6 +44,11 @@ aside {
 }
 
 .brand strong {
+  font-family: "Fraunces Variable", ui-serif, Georgia, serif;
+  font-variation-settings:
+    "SOFT" 100,
+    "WONK" 1;
+  font-size: 1.25rem;
   font-weight: 600;
   color: #000;
 }
@@ -123,6 +128,17 @@ aside h2 {
   border-right: 1px solid #eee;
 }
 
+.program > header {
+  padding: 0 1rem;
+}
+
+/* File names keep their case. */
+.tabs.files button {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 0.75rem;
+}
+
 .program .panel-content > div {
   height: 100%;
 }
@@ -153,47 +169,43 @@ pre {
   min-height: 0;
 }
 
-/* The picture takes 61.8% of the output's height; the code of its passes, the rest. */
+/*
+ * The pictures are 16:9, as wide as the output: the code of the passes takes
+ * the height that is left. On a short window, they leave it at least a third.
+ */
 .stage {
-  flex: 0 0 61.8%;
-  min-height: 0;
-  display: flex;
+  flex: none;
 }
 
 .canvases {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  --columns: 1;
+  display: grid;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  justify-items: center;
   gap: 1rem;
   padding: 1rem;
-  container-type: size;
+}
+
+/* Two pictures or more share the width, two by two. */
+.canvases:has(figure:nth-child(2)) {
+  --columns: 2;
 }
 
 figure {
-  /* The largest square that fits, above its caption. */
-  --side: min(100cqh - 1.75rem, 100cqw);
-}
-
-/* Two or three pictures side by side share the width. */
-.canvases:has(figure:nth-child(2)) figure {
-  --side: min(100cqh - 1.75rem, (100cqw - 1rem) / 2);
+  width: 100%;
+  /* The stage stops at two thirds of the window: each row of pictures gets its share, less its caption. */
+  --rows: 1;
+  max-width: calc(((66vh - 2rem) / var(--rows) - 2.75rem) * 16 / 9);
 }
 
 .canvases:has(figure:nth-child(3)) figure {
-  --side: min(100cqh - 1.75rem, (100cqw - 2rem) / 3);
-}
-
-.canvases:has(figure:nth-child(4)) figure {
-  --side: min(100cqh - 1.75rem, (100cqw - 3rem) / 4);
+  --rows: 2;
 }
 
 canvas {
   display: block;
-  width: var(--side);
-  height: var(--side);
+  width: 100%;
+  aspect-ratio: 16 / 9;
   border-radius: 4px;
   background: #000;
   image-rendering: pixelated;

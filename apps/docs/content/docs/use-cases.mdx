@@ -1,18 +1,206 @@
 ---
 title: Use Cases
-description: Well-known GPU techniques, as Rétine programs. Tile binning, cone marching, fluids, jump flooding and sorting run today. Tiled lighting, deferred materials and path tracing are sketched.
+description: What a Rétine program is good at, shown with flowers. Closures as data, styles from one distance, tile binning, and state that stays on the GPU.
 ---
 
-import { Callout } from "fumadocs-ui/components/callout";
-
 A Rétine program is a few compute passes, each over a grid, with data that crosses from the CPU to the GPU and from one pass to the next.
-Many well-known GPU techniques have exactly that shape.
+The examples of the playground are flowers, and each one shows one thing that shape makes easy.
 
-This page goes through some of them: what the technique is, and what the part that matters looks like in a program.
+This page goes through them: what each one shows, and the part of the program that shows it.
+Every excerpt comes from the example it links to.
 
-<Callout>
-  The first part runs today: each technique links to its example in the playground. The second part is marked as not built: its sketches compile and run, but no example is made of them yet.
-</Callout>
+## Closures as data
+
+### A drawing is two closures
+
+In a shader written by hand, the scene is code: adding a flower means editing the shader.
+Here a shape is a closure, and so is the way it is shaded. The scene is an array of them, made on the CPU:
+
+```tsx
+const drawings: Drawing[] = [
+  {
+    shape: flower({ c, r: 110, petals: 8, turn: 0 }),
+    shade: radial({ c, r: 110, inner: color("#ff3399"), outer: color("#ff9ad5") }),
+  },
+  { shape: circle({ c, r: 25 }), shade: solid({ color: color("#ffc200") }) },
+];
+```
+
+![A pink flower of eight petals, with a yellow heart](/images/examples/hello.png)
+
+A new flower, or a flower moved, is new data: nothing is recompiled.
+[Hello World](./hello-world.mdx) builds this program step by step.
+In the playground: [Hello World](https://wcandillon.github.io/retine/examples/hello-world).
+
+### Kinds of plants
+
+A closure type can have as many kinds as the program writes closures for it.
+In Garden, a plant is a function that draws itself in its own frame, and four functions make four kinds of plants:
+
+```tsx
+type Plant = (dst: Vec3, p: Vec2, px: number) => Vec3;
+
+const daisy =
+  ({ count, shape, body, overlap, heart }: { count: number; shape: Petal; body: Vec4; overlap: Vec4; heart: Vec4 }): Plant =>
+  (dst, p, px) => {
+    "use gpu";
+    // In a petal's folded frame, the ring is the petal and the next one.
+    const own = fold(p, count, 0);
+    const a = petal(own, shape);
+    const b = petal(next(own, count), shape);
+    let color = fill(dst, min(a, b), px, body.xyz);
+    color = fill(color, max(a, b), px, overlap.xyz);
+    color = fill(color, circle(p, vec2(0), 0.24), px, heart.xyz);
+    return fill(color, circle(p, vec2(0), 0.09), px, overlap.xyz);
+  };
+```
+
+The garden is an array of plants, each with its place, its size and its angle. A pixel asks those that can reach it:
+
+```tsx
+for (const { at, size, angle, plant } of garden) {
+  const q = place(p, at, size, angle);
+  // A plant reaches 1 from its center: further, it has nothing to draw.
+  if (length(q) < 1.05) {
+    dst = plant(dst, q, size * scale);
+  }
+}
+```
+
+![Leaves, daisies, rosettes and stars, large and overlapping, on a yellow ground](/images/examples/garden.png)
+
+WGSL has no function pointers. A plant crosses as its kind and what it captured, and `plant(...)` is a `switch` on the kind: see [Closures](./closures.mdx).
+A dahlia and a cornflower are two daisies: one kind, two sets of captures.
+In the playground: [Garden](https://wcandillon.github.io/retine/examples/garden).
+
+### Flowers from a seed
+
+When kinds are data, the CPU can pick them.
+In Wildflowers, a flower is a stack of five layers, each a closure: a ring of petals, a scalloped heart, a star, stamens, a dot, or nothing.
+The CPU picks the layers, their sizes and their colors from a seed, in plain JavaScript, every frame:
+
+```tsx
+interface Flower {
+  ground: Vec4;
+  /** From the back to the front. */
+  layers: Tuple<Layer, 5>;
+  spin: number;
+}
+```
+
+A pixel draws the layers of its card, whatever they are:
+
+```tsx
+let dst = ground.xyz;
+for (const layer of flower.layers) {
+  dst = layer(dst, q, size * scale);
+}
+```
+
+![Eight flowers on eight cards, each one drawn from a seed: pointed petals, round petals, scalloped discs, stars and stamens](/images/examples/wildflowers.png)
+
+A new flower is a new seed: the shader never changes.
+In the playground: [Wildflowers](https://wcandillon.github.io/retine/examples/wildflowers). Press a card to plant another flower.
+
+## Styles from one distance
+
+A shape is a distance: negative inside, positive outside.
+Drawing it is one line: how much of the pixel it covers, and a color over what is already there.
+
+```tsx
+const coverage = (d: number, px: number) => {
+  "use gpu";
+  return saturate(0.5 - d * px);
+};
+
+const fill = (dst: Vec3, d: number, px: number, color: Vec3) => {
+  "use gpu";
+  return mix(dst, color, coverage(d, px));
+};
+```
+
+These functions are not part of Rétine: the examples share them in a module of the playground, `flowers.tsx`, with the shapes, the operators and the rings below.
+Four examples draw flowers with them, each in another style.
+
+### Shapes combined like numbers
+
+The union of two shapes is the nearest, `min`. What they share is the farthest, `max`. One less another is `max(a, -b)`.
+A petal is two discs intersected, a ring of petals is one petal in a folded plane, and a flower is its layers, drawn back to front in flat colors:
+
+```tsx
+const dahlia = (dst: Vec3, p: Vec2, px: number, c: Palette) => {
+  "use gpu";
+  const outer = ring(p, 8, 0, { at: 0.64, halfWidth: 0.3, halfLength: 0.33, soft: 0, point: 0.03 });
+  let color = fill(dst, outer.union, px, c.red.xyz);
+  color = fill(color, outer.overlap, px, c.crimson.xyz);
+  const inner = ring(p, 8, 0, { at: 0.5, halfWidth: 0.2, halfLength: 0.2, soft: 0, point: 0.03 });
+  color = fill(color, inner.union, px, c.orange.xyz);
+  color = fill(color, scallop(p, 8, 0, 0.315, 0.135), px, c.yellow.xyz);
+  color = fill(color, star(p, 8, 0, { at: 0, halfWidth: 0.032, halfLength: 0.265, soft: 0, point: 0 }, 0.05), px, c.red.xyz);
+  return fill(color, circle(p, vec2(0), 0.06), px, c.crimson.xyz);
+};
+```
+
+![Four flowers on four cards: blue, pink, yellow and green](/images/examples/four-flowers.png)
+
+In the playground: [Flowers](https://wcandillon.github.io/retine/examples/flowers).
+
+### Inks that multiply
+
+Misprint prints its flowers instead of painting them.
+Every petal is a drawing of its own, in one of four inks, and an ink multiplies what is already printed: where petals overlap, the ink is printed twice.
+
+```tsx
+const print = (dst: Vec3, ink: Ink, cover: number) => {
+  "use gpu";
+  return dst * mix(vec3(1), ink.color.xyz, cover * DENSITY);
+};
+```
+
+Each plate slips a little, so no ink lands exactly where the last one did.
+
+![Four flowers printed in pink, yellow, aqua and blue, slightly out of register](/images/examples/misprint.png)
+
+In the playground: [Misprint](https://wcandillon.github.io/retine/examples/misprint).
+
+### Bands of one distance
+
+Echoes computes the distance to its flower once per pixel, and draws it again and again: shrunk band by band towards its heart, and grown band by band into the ground.
+
+```tsx
+// The ripples, from the farthest in: the shape grown by `d`.
+for (let j = RIPPLES; j >= 0; j--) {
+  const d = (j + phase) * BAND;
+  color = fill(color, shape - d, px, mix(ground, rim, HALO * (1 - d / reach)));
+}
+// The flower, then its echoes inward: the shape shrunk by `d`.
+for (let j = 0; j <= BANDS; j++) {
+  const d = max(j - phase, 0) * BAND;
+  color = fill(color, shape + d, px, mix(rim, heart, clamp(d / paint.depth, 0, 1)));
+}
+```
+
+![Four flowers, each ringed by bands of its own shape](/images/examples/echoes.png)
+
+In the playground: [Echoes](https://wcandillon.github.io/retine/examples/echoes).
+
+### Grown, shrunk and moved
+
+Stickers draws each flower once, and every other layer is the same shape grown, shrunk or moved.
+The border is the shape grown. The shadow is the border, seen from a pixel moved towards the light:
+
+```tsx
+const shape = blob(p, paint.flower);
+// The shadow, the border, then the sticker itself.
+let color = fill(dst, blob(away, paint.flower) - BORDER, px, dark);
+color = fill(color, shape - BORDER, px, white);
+color = fill(color, shape, px, body);
+```
+
+![Four die-cut flower stickers with white borders and flat shadows](/images/examples/stickers.png)
+
+There is no blur: every layer is a distance and a color.
+In the playground: [Stickers](https://wcandillon.github.io/retine/examples/stickers).
 
 ## Tile binning
 
@@ -21,366 +209,94 @@ The usual fix is to bin: a coarse pass decides, per tile of 16 by 16 pixels, whi
 [Forward+](https://takahiroharada.wordpress.com/wp-content/uploads/2015/04/forward_plus.pdf) does it with lights, and vector renderers such as [Vello](https://github.com/linebender/vello) with paths.
 
 By hand, it takes two shaders that agree on a buffer: the first one writes lists of indices into it, and the second one finds its list there.
-Here, the tile pass filters the scene, and returns what its pixels have to run:
+In Meadow, sixty flowers sway in a breeze. The tile pass filters them, and returns what its pixels have to run:
 
 ```tsx
-const Tile = ({ tile, drawings }: { tile: Vec2; drawings: Drawing[] }) => {
+const Tile = ({ tile, drawings, grass, scale }: { tile: Vec2; drawings: Drawing[]; grass: Vec4; scale: number }) => {
   "use gpu";
-  const tiled = drawings.filter(({ shape }) => touches(shape, tile));
-  return <Drawings drawings={tiled} />;
+  const tiled: List<Drawing, 32> = drawings.filter(({ shape }) => touches(shape, tile, scale));
+  if (tiled.length === 0) {
+    return <Grass grass={grass} />;
+  }
+  return <Drawings drawings={tiled} grass={grass} scale={scale} />;
 };
 
-const tiles = compute([16, 16], (tile) => <Tile tile={tile} drawings={drawings} />);
-const image = compute([256, 256], (p) => {
+const tiles = compute([Math.ceil(width / TILE), Math.ceil(height / TILE)], (tile) => (
+  <Tile tile={tile} drawings={drawings} grass={grass} scale={scale} />
+));
+const image = compute([width, height], (p) => {
   "use gpu";
-  return tiles.at(p / 16);
+  return tiles.at(p / TILE);
 });
 ```
 
-![Twenty-four circles, binned in tiles](/images/examples/tiles.png)
+![Sixty paper flowers, each petal folded in two tones, on green grass](/images/examples/meadow.png)
 
-`Drawings` is the component that drew the whole scene before there were tiles. It did not change.
-A tile can also hand its pixels another component: one that nothing touches hands them `<Background />`, and they never enter a loop.
+The playground also shows the first pass, one square per tile: white where a tile picked `Grass`, and a deeper blue the more drawings it kept.
 
-[Components](./components.mdx#two-passes) builds this step by step.
-In the playground: [Tiles](https://wcandillon.github.io/retine/examples/tiles) and [Pick](https://wcandillon.github.io/retine/examples/pick).
+![The tiles of the meadow: blue where flowers are, white elsewhere](/images/examples/meadow-tiles.png)
 
-## Cone marching
+`Drawings` is the component that draws a whole scene without tiles. It did not change.
+A tile that no flower reaches hands its pixels another component, `Grass`, and they never enter a loop.
+`List<Drawing, 32>` gives each tile room for 32 drawings: see [Arrays](./arrays.mdx#choosing-the-capacity).
 
-Sphere tracing renders a scene of distance functions: a ray steps forward by the distance to the nearest surface, until it hits one.
-Most of those steps cross empty space, and neighboring pixels cross the same one.
+[Components](./components.mdx) builds this step by step.
+In the playground: [Meadow](https://wcandillon.github.io/retine/examples/meadow).
 
-Cone marching shares them. A first pass marches one cone per tile, wide enough to contain every ray of the tile, and stops where one of them could hit something.
-The pixels start from there.
-
-```tsx
-const Tile = ({ tile, things, eye }: { tile: Vec2; things: Thing[]; eye: Vec3 }) => {
-  "use gpu";
-  const size = useCompute().screen.x * TILE;
-  const dir = rayThrough((tile + 0.5) * TILE, size);
-  // At a distance t, no ray of the tile is further than t * spread from this one.
-  const spread = ((TILE / size) * 1.4143) / 1.5;
-  let t = 0;
-  for (let i = 0; i < 64; i++) {
-    const d = nearest(things, eye + dir * t);
-    const radius = t * spread;
-    if (d < radius) {
-      break;
-    }
-    t += d - radius;
-    if (t > FAR) {
-      return <Sky />;
-    }
-  }
-  return <March things={things} eye={eye} start={t} />;
-};
-```
-
-![Two spheres and a box on a checkered floor](/images/examples/cone-march.png)
-
-It is the two passes of tile binning again. What a tile hands over is not a list this time, but a number it computed: `start`, a prop of `<March>`.
-A tile that only sees the sky hands over `<Sky />`, and its 64 pixels do not march at all.
-
-In the playground: [Cone marching](https://wcandillon.github.io/retine/examples/cone-marching).
-
-## A scene of distance functions
-
-In a ray marcher written by hand, the scene is one function that calls every primitive in turn: adding a torus means editing the shader.
-
-Here a primitive is a closure, and the scene is an array of them, made on the CPU:
-
-```tsx
-type Solid = (p: Vec3) => number;
-
-interface Thing {
-  at: Vec3;
-  /** The radius of a sphere around `at` that contains it. */
-  reach: number;
-  solid: Solid;
-  material: number;
-}
-
-const map = (things: Thing[], pos: Vec3) => {
-  "use gpu";
-  let res = vec2(pos.y, 0);
-  for (const { at, reach, solid, material } of things) {
-    const p = pos - at;
-    // Further than what is already found: no need to ask the solid.
-    if (length(p) - reach < res.x) {
-      const d = solid(p);
-      if (d < res.x) {
-        res = vec2(d, material);
-      }
-    }
-  }
-  return res;
-};
-```
-
-![Twenty-two solids on a checkered floor, with shadows](/images/examples/primitives.png)
-
-Soft shadows and ambient occlusion are functions that take `things`, as `map` does.
-Moving a solid, or adding a twenty-third of a kind that exists, is new data: nothing is recompiled.
-
-In the playground: [Primitives](https://wcandillon.github.io/retine/examples/primitives), a port of Inigo Quilez's [Raymarching - Primitives](https://www.shadertoy.com/view/Xds3zN).
-
-## Simulations on a grid
+## State that stays on the GPU
 
 A simulation on a grid computes each cell from its neighbors at the step before.
 In WebGL or WebGPU, that is the ping-pong: two textures, one read while the other is written, swapped after every step.
 
-Here a step is a function that takes a grid and returns one. This is [Gray-Scott reaction-diffusion](https://karlsims.com/rd.html):
+Here a step is a function that takes a grid and returns one. In Pond, the water is a grid of heights, and a step is the wave equation:
 
 ```tsx
-// One step of the simulation, from the state of the step before.
-const react = (state: Grid<Vec2>) =>
-  compute([N, N], (cell) => {
+const ripple = (state: Grid<Vec2>, drop: Vec2, strength: number) =>
+  compute([WIDTH, HEIGHT], (cell) => {
     "use gpu";
     const here = state.at(cell);
-    // ...
+    const around =
+      state.at(cell + vec2(1, 0)).x +
+      state.at(cell - vec2(1, 0)).x +
+      state.at(cell + vec2(0, 1)).x +
+      state.at(cell - vec2(0, 1)).x;
+    const d = length(cell - drop);
+    const h = (0.5 * around - here.y) * DAMPING + strength * exp(-d * d * 0.15);
+    return vec2(h, here.x);
   });
-
-let state: Grid<Vec2> | undefined;
-
-export const render = () => {
-  state ??= seed();
-  // Sixteen steps per frame: sixteen passes, one kernel.
-  for (let i = 0; i < 16; i++) {
-    state = react(state);
-  }
-  return show(state);
-};
 ```
 
-![Spots, worms and mazes grown by reaction-diffusion](/images/examples/reaction-diffusion.png)
-
-The state never leaves the GPU. Only the loop runs on the CPU.
-
-A frame of Jos Stam's [Stable Fluids](https://www.dgp.toronto.edu/public_user/stam/reality/Research/pdf/ns.pdf) reads the same way, one line per step of the method:
+The grid is kept in a variable of the module, from one frame to the next. Each frame runs three steps, each from the grid the last one wrote, then draws:
 
 ```tsx
-velocity = advect(velocity, jets);
-const outflow = divergence(velocity);
-// Twenty Jacobi steps, each from the result of the one before.
-for (let i = 0; i < 20; i++) {
-  pressure = relax(pressure, outflow);
-}
-velocity = project(velocity, pressure);
-ink = carry(ink, velocity, jets);
-```
+let water: Grid<Vec2> | undefined;
 
-![Three jets of ink in a fluid](/images/examples/fluid.png)
-
-In the playground: [Reaction-diffusion](https://wcandillon.github.io/retine/examples/reaction-diffusion) and [Fluid](https://wcandillon.github.io/retine/examples/fluid).
-
-## Jump flooding
-
-[Jump flooding](https://www.comp.nus.edu.sg/~tants/jfa.html) finds, for every cell of a grid, the nearest of a set of points: a Voronoi diagram, or a distance field.
-Instead of one loop over all the points per cell, a cell asks eight neighbors what they know, first far away, then half as far, down to its direct neighbors.
-
-```tsx
-const jump = (grid: Grid<Vec3>, reach: number) =>
-  compute([N, N], (cell) => {
+export const render = ({ time, mouse, width, height, scale }: RenderContext) => {
+  water ??= compute([WIDTH, HEIGHT], () => {
     "use gpu";
-    let best = grid.at(cell);
-    // Ask the eight cells `reach` away what they know, keep the nearest.
-    // ...
-    return best;
+    return vec2(0);
   });
-
-let grid = plant(points);
-for (let reach = N / 2; reach >= 1; reach /= 2) {
-  grid = jump(grid, reach);
-}
-```
-
-![The Voronoi diagram of twenty-four points](/images/examples/jump-flood.png)
-
-`reach` is captured: it is sent with each pass, as a value.
-The eight jumps of a 256 by 256 grid are eight passes of one shader.
-
-In the playground: [Jump flooding](https://wcandillon.github.io/retine/examples/jump-flooding).
-
-## Particles
-
-The state of a particle system is a grid too: one particle per cell.
-In [Film membranes](https://wcandillon.github.io/retine/examples/film-membranes), 4096 particles are a grid of 64 by 64, and each phase of a [position-based fluid](https://matthias-research.github.io/pages/publications/pbf_sig_preprint.pdf) solver is a pass that returns one field of every particle:
-
-```tsx
-let moved = predict(positions, directions, velocities, WALL);
-const turned = turn(directions, spins);
-for (let k = 0; k < ITERATIONS; k++) {
-  moved = apply(moved, lambda(moved, rests), rests);
-}
-velocities = velocity(moved, positions);
-spins = spin(moved, turned, spins, Math.sin(CURVATURE));
-```
-
-![Two shells made of particles](/images/examples/film.png)
-
-The original, on [compute.toys](https://compute.toys/view/3203), keeps its state in buffers that one dispatch rewrites in phases.
-Here nothing is rewritten: every pass is a function of the grids before it.
-
-## Gathering what others scatter
-
-A pass writes one cell: its own. It cannot add to the pixel a particle lands on, as a shader with atomics does.
-The well-known way around is to sort: once the points are sorted by pixel, each pixel finds its own with a binary search, and adds them up.
-
-The Buddhabrot is drawn that way. A merge sort is a pass per doubling, with one kernel:
-
-```tsx
-let points = pick(orbits(resolution, seed), resolution, seed, SPEED * time);
-const count = points.width * points.height;
-// Runs of 1 are merged into runs of 2, then 4...
-for (let run = 1; run < count; run *= 2) {
-  points = merge(points, run);
-}
-counts = accumulate(points, counts, resolution);
-```
-
-![The Buddhabrot](/images/examples/buddhabrot.png)
-
-In the playground: [Buddhabrot](https://wcandillon.github.io/retine/examples/buddhabrot), and [Black hole](https://wcandillon.github.io/retine/examples/black-hole), where each pixel adds the splats that cover it.
-
-## Not built yet
-
-The techniques below have no example. Each sketch was compiled and run on a GPU, to check that the language can say it. What a real version needs comes after.
-
-### Tiled lighting
-
-Forward+ is tile binning with lights instead of shapes.
-A light is a closure, so a point light and a spot are two kinds of one type, and a tile keeps the lamps that reach it:
-
-```tsx
-// What a light adds at a point, given its normal.
-type Light = (p: Vec3, n: Vec3) => Vec3;
-
-interface Lamp {
-  light: Light;
-  // What it can reach, on the floor: a disc.
-  at: Vec2;
-  reach: number;
-}
-
-const point = ({ at, color, reach }: { at: Vec3; color: Vec3; reach: number }): Light => (p, n) => {
-  "use gpu";
-  const d = at - p;
-  const fade = saturate(1 - length(d) / reach);
-  return color * (max(dot(n, normalize(d)), 0) * fade * fade);
-};
-
-const Tile = ({ tile, lamps }: { tile: Vec2; lamps: Lamp[] }) => {
-  "use gpu";
-  const center = (tile + 0.5) * TILE;
-  const lit = lamps.filter(({ at, reach }) => length(at - center) < reach + TILE * 0.7072);
-  if (lit.length === 0) {
-    return <Unlit />;
-  }
-  return <Lit lamps={lit} />;
-};
-```
-
-What a real version needs:
-
-- **Longer lists.** A filtered list holds 16 items: a tile that more lamps reach drops the rest. A [`List` type](./arrays.mdx#choosing-the-capacity) holds more, at a cost in every tile.
-- **A depth pass.** Forward+ culls against the nearest and furthest depth of a tile. A grid can be a prop of `Tile`, so a pass that computes those could come first.
-- **Geometry.** Every pass is a compute pass: nothing is rasterized. The surface under a pixel has to be found by marching, as in the sections above.
-
-### Deferred materials
-
-Deferred shading splits a frame in two: a first pass finds the surface under each pixel and writes what is needed to shade it, in a G-buffer. A second pass shades.
-
-A closure is made on the CPU, but an element is made on the GPU.
-So the G-buffer can be a grid of elements: for each pixel, the material to run, with the props it needs.
-
-```tsx
-// A material is a component: what a surface does with the light.
-const Matte = ({ n, albedo }: { n: Vec3; albedo: Vec3 }) => {
-  "use gpu";
-  return vec4(albedo * max(dot(n, LIGHT), 0), 1);
-};
-
-// The geometry pass: it finds the surface under a pixel,
-// and returns the element that will shade it.
-const Surface = ({ center, radius }: { center: Vec3; radius: number }) => {
-  "use gpu";
-  const { p, screen } = useCompute();
-  const view = normalize(vec3((p * 2 - screen) / screen.y, -1.5));
-  // A sphere, hit analytically.
-  const b = dot(view, center);
-  const h = b * b - dot(center, center) + radius * radius;
-  if (h < 0) {
-    return <Sky />;
-  }
-  const n = normalize(view * (b - sqrt(h)) - center);
-  if (n.y > 0) {
-    return <Metal n={n} view={view} tint={vec3(1, 0.8, 0.4)} />;
-  }
-  return <Matte n={n} albedo={vec3(0.8, 0.2, 0.2)} />;
-};
-
-// The G-buffer: one element per pixel.
-const gbuffer = compute([256, 256], () => <Surface center={center} radius={1} />);
-// The shading pass renders them.
-const image = compute([256, 256], (p) => {
-  "use gpu";
-  return gbuffer.at(p);
-});
-```
-
-The G-buffer has no layout to keep in sync between the two passes: it is the props of `Matte`, `Metal` and `Sky`.
-
-What a real version needs:
-
-- **Materials made of materials.** A pass renders one element, one step: an element cannot be a prop of another, so a coat over a base is not two components yet.
-- **A G-buffer that can be read.** An element can be rendered, not read. A pass that looks at the normals around a pixel, for outlines or ambient occlusion, needs them in a second grid, of [objects](./types.mdx#grids).
-
-### Path tracing
-
-A path tracer follows a ray from bounce to bounce, and averages many of them per pixel.
-A material is the function that says where a ray goes next: a closure.
-The sketch is the scene of [Ray Tracing in One Weekend](https://raytracing.github.io/books/RayTracingInOneWeekend.html): balls, matte or mirror.
-
-```tsx
-// Where does a ray that hits it go next? `u` is two random numbers.
-type Material = (dir: Vec3, n: Vec3, u: Vec2) => Vec3;
-
-const mirror = ({ fuzz }: { fuzz: number }): Material => (dir, n, u) => {
-  "use gpu";
-  return normalize(reflect(dir, n) + vec3(u.x - 0.5, u.y - 0.5, 0) * fuzz);
-};
-
-interface Ball {
-  center: Vec3;
-  radius: number;
-  color: Vec3;
-  material: Material;
-}
-
-// One more sample per pixel, averaged with those of the frames before.
-const trace = (balls: Ball[], before: Grid<Vec4>, frame: number) =>
-  compute([256, 256], (cell) => {
-    "use gpu";
-    const random: Random = { seed: u32(cell.x) + u32(cell.y) * 256 + u32(frame) * 65536 };
-    let from = vec3(0, 1, 4);
-    let dir = rayThrough(cell, random);
-    let light = vec3(1);
-    for (let bounce = 0; bounce < 4; bounce++) {
-      // The nearest ball along the ray, or the sky.
-      // ...
-      const { center, color, material } = balls[found];
-      from += dir * nearest;
-      dir = material(dir, normalize(from - center), vec2(next(random), next(random)));
-      light *= color;
+  // ... where the next raindrop falls, and where the water is pressed.
+  for (let step = 0; step < STEPS; step++) {
+    if (step === 0) {
+      water = ripple(water, where, rain ? 2 : 0);
+    } else if (step === 1) {
+      water = ripple(water, pressed, mouse.down ? 0.6 : 0);
+    } else {
+      water = ripple(water, vec2(-100), 0);
     }
-    return mix(before.at(cell), vec4(light, 1), 1 / frame);
-  });
+  }
+  // ... the lilies and their colors.
+  return show(water, lilies, colors, width, height, scale);
+};
 ```
 
-The three things a path tracer leans on are there: random numbers from an object passed [by reference](./types.mdx#references), a picture that accumulates on the GPU from frame to frame, and materials that are data.
+![Water lilies on a pond, the water drawn in flat bands of its height](/images/examples/pond.png)
 
-What a real version needs:
+The water never leaves the GPU. Only the loop runs on the CPU.
+The picture is a fourth pass: it draws the height in flat bands, like contour lines, and the lilies bob on its slope.
+In the playground: [Pond](https://wcandillon.github.io/retine/examples/pond).
 
-- **Meshes.** A scene of triangles needs a tree over them, walked with a stack. Arrays of nodes and triangles cross as buffers, and a tuple could be the stack: none of it is tried.
-- **Textures.** A pass binds storage buffers only: a material cannot sample an image.
-- **Closures that draw random numbers.** A closure cannot change what it is passed, so the sketch hands a material its two random numbers.
+## Larger programs
+
+Ray marching, fluids, reaction-diffusion, jump flooding and splatting run as Rétine programs too: they live in the [test suite](https://github.com/wcandillon/retine/tree/main/packages/retine/src/__tests__/programs).

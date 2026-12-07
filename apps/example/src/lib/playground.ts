@@ -1,9 +1,10 @@
 // What the page does with a program: have it compiled, load its CPU half, and
 // call its `render` every frame.
 
+import type { RenderContext } from "@wcandillon/retine";
 import precompiled from "virtual:compiled";
 
-import { examples } from "./examples";
+import { examples, modules as originals } from "./examples";
 import { RUNTIME } from "./links";
 
 /** What the dev server answers to /compile. */
@@ -55,11 +56,18 @@ export interface Frame {
   pictures: Picture[];
 }
 
-export const compileSource = async (source: string): Promise<Compiled> => {
+/** Compiles a program, with the texts of the modules it imports, by their names. */
+export const compileSource = async (
+  source: string,
+  modules: Record<string, string> = {},
+): Promise<Compiled> => {
   if (import.meta.env.PROD) {
-    return precompiledFor(source);
+    return precompiledFor(source, modules);
   }
-  const response = await fetch("/compile", { method: "POST", body: source });
+  const response = await fetch("/compile", {
+    method: "POST",
+    body: JSON.stringify({ source, modules }),
+  });
   const answer = await response.json();
   if (answer.error) {
     throw new Error(answer.error);
@@ -69,14 +77,21 @@ export const compileSource = async (source: string): Promise<Compiled> => {
 
 /**
  * On the static site, there is no server to compile: an example runs as the
- * build compiled it, and an edited program waits for the dev server.
+ * build compiled it, and an edited program, or module, waits for the dev
+ * server.
  */
-const precompiledFor = (source: string): Compiled => {
+const precompiledFor = (
+  source: string,
+  modules: Record<string, string>,
+): Compiled => {
   const example = examples.find((each) => each.source === source);
-  const compiled = example && precompiled[example.id];
+  const edited = Object.entries(modules).some(
+    ([name, text]) => originals[name] !== text,
+  );
+  const compiled = example && !edited && precompiled[example.id];
   if (!compiled) {
     throw new Error(
-      "This page runs the examples as they were compiled with the site. To run an edited program, start the playground with its compiler: yarn workspace example dev",
+      "This page runs the examples as they were compiled with the site. To run an edited program or module, start the playground with its compiler: yarn workspace example dev",
     );
   }
   // The language is a chunk of the site, imported by its URL.
@@ -105,23 +120,13 @@ const getDevice = () =>
     return adapter.requestDevice();
   })());
 
-/** The pointer over the picture, in its pixels, from the top left. */
-export interface Mouse {
-  x: number;
-  y: number;
-  down: boolean;
-}
-
 export interface Program {
   /**
-   * Draws one frame, its pictures `size` pixels wide, each on a canvas of
-   * `canvases` (one that is missing is skipped). Resolves once the GPU is done
-   * with it.
+   * Draws one frame, each of its pictures on a canvas of `canvases` (one that
+   * is missing is skipped). Resolves once the GPU is done with it.
    */
   frame: (
-    time: number,
-    mouse: Mouse,
-    size: number,
+    context: RenderContext,
     canvases: (HTMLCanvasElement | null)[],
   ) => Promise<Frame>;
   stats: () => Stats;
@@ -260,6 +265,18 @@ const paintTiles = (
     .putImageData(new ImageData(pixels, width, height), 0, 0);
 };
 
+/** How often a picture of tiles is painted again, at most, in milliseconds. */
+const TILES_EVERY = 100;
+
+/**
+ * The canvases of tiles being painted, and when each one was last painted.
+ * A picture of tiles is read back to the CPU and decoded: the frames do not
+ * wait for it, or they would stutter. One is painted at a time per canvas,
+ * a few times a second, with the tiles of the frame that asked for it.
+ */
+const tilesPainted = new WeakMap<HTMLCanvasElement, number>();
+const tilesPainting = new WeakSet<HTMLCanvasElement>();
+
 const isGrid = (value: unknown): value is Handle =>
   typeof (value as Handle | undefined)?.then === "function";
 
@@ -271,6 +288,7 @@ export const loadProgram = async (compiled: Compiled): Promise<Program> => {
   const runtime = await import(/* @vite-ignore */ compiled.runtime);
   const device = await getDevice();
   runtime.configure({ device });
+  let tilesFailure: unknown;
   const url = URL.createObjectURL(
     new Blob([compiled.js], { type: "text/javascript" }),
   );
@@ -278,16 +296,24 @@ export const loadProgram = async (compiled: Compiled): Promise<Program> => {
     URL.revokeObjectURL(url),
   );
   if (typeof program.render !== "function") {
-    throw new Error("a playground program exports `render(time, mouse, size)`");
+    throw new Error(
+      "a playground program exports `render({ time, frame, mouse, width, height, scale })`",
+    );
   }
   return {
-    frame: async (time, mouse, size, canvases) => {
+    frame: async (context, canvases) => {
+      // What went wrong painting tiles, since the last frame.
+      if (tilesFailure) {
+        const failure = tilesFailure;
+        tilesFailure = undefined;
+        throw failure;
+      }
       // Every pass of the frame is traced: what the GPU refused is reported.
       const traced: Traced[] = [];
       runtime.trace.passes = traced;
       let out;
       try {
-        out = program.render(time, { ...mouse }, size);
+        out = program.render({ ...context, mouse: { ...context.mouse } });
       } finally {
         runtime.trace.passes = undefined;
       }
@@ -317,8 +343,22 @@ export const loadProgram = async (compiled: Compiled): Promise<Program> => {
               : compiled.kernels[kernel].output.t === "vec4f";
           if (colors) {
             presenter(device, canvas)(grid);
-          } else {
-            paintTiles(canvas, await grid);
+          } else if (
+            !tilesPainting.has(canvas) &&
+            performance.now() - (tilesPainted.get(canvas) ?? -Infinity) >=
+              TILES_EVERY
+          ) {
+            // The copy is queued now; the frame does not wait for it.
+            tilesPainting.add(canvas);
+            Promise.resolve(grid)
+              .then((result) => paintTiles(canvas, result))
+              .catch((failure) => {
+                tilesFailure = failure;
+              })
+              .finally(() => {
+                tilesPainting.delete(canvas);
+                tilesPainted.set(canvas, performance.now());
+              });
           }
         }),
       );

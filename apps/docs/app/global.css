@@ -10,3 +10,12 @@ html > body[data-scroll-locked] {
   margin-right: 0px !important;
   --removed-body-scroll-bar-size: 0px !important;
 }
+
+/* Rétine's name, wherever it is written large: see app/layout.tsx. */
+.font-display {
+  font-family: var(--font-display), ui-serif, Georgia, serif;
+  font-variation-settings:
+    "SOFT" 100,
+    "WONK" 1;
+  font-optical-sizing: auto;
+}

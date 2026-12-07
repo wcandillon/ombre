@@ -2,7 +2,19 @@
 // captures one, a kernel captures some, a struct holds one, and a kernel
 // returns one.
 
-import { compute, length, min, vec2, vec4, type Vec2, type Vec3 } from "@wcandillon/retine";
+import {
+  compute,
+  f32,
+  length,
+  min,
+  tuple,
+  vec2,
+  vec4,
+  type Tuple,
+  type u32,
+  type Vec2,
+  type Vec3,
+} from "@wcandillon/retine";
 
 type Shape = (p: Vec2) => number;
 
@@ -48,4 +60,31 @@ export const echo = (rings: [Ring, Ring]) =>
   compute([1, 1], () => {
     "use gpu";
     return rings;
+  });
+
+/** `Tuple<T, N>` is the tuple of `N` items, and `tuple` makes one on the GPU, without its type. */
+export const made = (weights: Tuple<number, 4>) =>
+  compute([1, 1], (cell) => {
+    "use gpu";
+    const pair = tuple(weights[0] + weights[3], cell.x + 2);
+    const points = tuple(vec2(1, 2), vec2(3, 4));
+    const ids: [u32, u32] = tuple(7, 8);
+    pair[1] += points.length;
+    return vec4(pair[0], pair[1], points[1].x, f32(ids[0] + ids[1]) + weights.length);
+  });
+
+/** One function for tuples of any length: compiled once per length. */
+const total = <T extends readonly number[]>(items: T): number => {
+  "use gpu";
+  let sum = 0;
+  for (const item of items) {
+    sum += item;
+  }
+  return sum + items.length;
+};
+
+export const totals = (two: Tuple<number, 2>, three: Tuple<number, 3>) =>
+  compute([1, 1], () => {
+    "use gpu";
+    return vec4(total(two), total(three), 0, 0);
   });

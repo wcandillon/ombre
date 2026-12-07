@@ -1,9 +1,20 @@
 // Forked from https://compute.toys/view/1586
+//
+// Infinite Pong, by Draradech. Six balls bounce around a board of 48 by 27
+// cells. A ball paints the cells it touches in its color, and bounces off any
+// cell that is not its own: each one carves its territory out of the others'.
+//
+// The original moves each ball on the GPU, one thread per ball, and the ball
+// writes the cells it claims straight into the board. A Rétine pass only
+// writes its own cell, so each step of the game is two passes: one per ball,
+// which moves it and says which cells it claims, then one per cell of the
+// board, which takes the color of a ball that claimed it. The picture is a
+// third pass, once per pixel.
 
 import {
   abs,
   compute,
-  f32,
+  dot,
   floor,
   fract,
   length,
@@ -11,352 +22,277 @@ import {
   mix,
   mod,
   normalize,
-  reflect,
   smoothstep,
-  u32,
   vec2,
   vec3,
   vec4,
   type Grid,
+  type RenderContext,
   type Vec2,
   type Vec3,
-  type Vec4,
 } from "@wcandillon/retine";
 
-// Infinite Pong: six balls on a board, a color each. A ball moves freely over
-// the cells of its color. A cell of another color is a wall: the ball bounces
-// off it, and the cell takes its color.
-//
-// In the original, the board is one buffer that every ball reads and writes as
-// it moves, forty steps per frame. Here a pass only writes its own cell, so
-// there is a pass for the balls and one for the board, and they agree without
-// talking to each other:
-//
-// 1. Each ball plays its steps. What it needs of the board is the cells around
-//    it, and whether each is its own: 25 cells, one bit each, in a number. The
-//    cells it claims on its way are bits it sets.
-// 2. Each cell of the board replays the steps of every ball that is near, and
-//    goes to the last one that claimed it.
-//
-// A ball sees what the others claimed at the next frame, where the original
-// leaves it to a race.
+// --- Parameters (edit me): the sliders of the original ------------------------
 
-// --- Parameters (edit me) -----------------------------------------------------
+/** The board, in cells. */
+const COLUMNS = 48;
+const ROWS = 27;
+const BALLS = 6;
+/** Steps of the game per frame, and how far a ball goes in a step, in cells. */
+const STEPS = 8;
+const SPEED = 0.05;
+/** Where the hues of the balls start, around the wheel: 0 to 1. */
+const HUE = 0.083;
+/** Where the balls start, and where they head. */
+const SEED = 320;
+
+/** A cell no ball has painted yet. */
+const NOBODY = -1;
+
+// --- A step of the game -------------------------------------------------------
 
 /**
- * The size of the board, in cells. The original's is 48 by 27, for a wide
- * screen: the picture here is a square, with as many cells.
+ * A ball after a step: where it is, where it heads, and the cells it claimed
+ * during the step. A cell it did not claim is (-1, -1).
  */
-const CELLS_X = 36;
-const CELLS_Y = 36;
-const PLAYERS = 6;
-/** Whether the board starts with no color. Otherwise each player starts with a band of it. */
-const START_EMPTY = true;
-/** Steps per frame. */
-const SPEED = 40;
-/** How far a ball moves in a step, in cells. */
-const STEP = 0.01;
-/** Turns the colors around the wheel: from 0 to 1. */
-const HUE_OFFSET = 0.083;
-/** Another one, another game. */
-const RANDOM_SEED = 320;
-
-// --- The board ------------------------------------------------------------------
-
-/** The radius of a ball, in cells. */
-const RADIUS = 0.5;
-/** The color of a cell that has none. */
-const NOBODY = -1;
-/** A ball knows the cells at most this far from the one it starts a pass in. */
-const REACH = 2;
-/** The side of that block of cells: 5, so 25 cells, in the 32 bits of a number. */
-const BLOCK = 2 * REACH + 1;
-/** The most steps a pass plays: a ball stays among the cells next to the one it started in. */
-const MAX_STEPS = Math.ceil(1 / STEP) - 1;
-
-/** Three random numbers between 0 and 1, from three whole numbers (PCG3D). */
-const random = (a: u32, b: u32, c: u32) => {
-  "use gpu";
-  let x: u32 = a * 1664525 + 1013904223;
-  let y: u32 = b * 1664525 + 1013904223;
-  let z: u32 = c * 1664525 + 1013904223;
-  x += y * z;
-  y += z * x;
-  z += x * y;
-  x ^= x >> 16;
-  y ^= y >> 16;
-  z ^= z >> 16;
-  x += y * z;
-  y += z * x;
-  z += x * y;
-  return vec3(f32(x), f32(y), f32(z)) / 4294967295;
-};
-
-/** Where each ball starts, and where it goes: a position and a velocity, in cells. */
-const serve = () =>
-  compute([PLAYERS, 1], (cell) => {
-    "use gpu";
-    const player = u32(cell.x);
-    const at = random(player, 0, u32(RANDOM_SEED));
-    const towards = random(player, 0, u32(RANDOM_SEED + 1));
-    const pos = vec2(
-      ((cell.x + 0.5) * CELLS_X) / PLAYERS,
-      at.y * (CELLS_Y - 1) + 0.5,
-    );
-    const vel = normalize(towards.xy * 2 - 1) * STEP;
-    return vec4(pos.x, pos.y, vel.x, vel.y);
-  });
-
-/** The board before the first step: the player each cell belongs to. */
-const empty = () =>
-  compute([CELLS_X, CELLS_Y], (cell) => {
-    "use gpu";
-    return START_EMPTY ? NOBODY : floor((cell.x * PLAYERS) / CELLS_X);
-  });
-
-// --- A ball ---------------------------------------------------------------------
-
-/** A ball, for the time of a pass. */
 interface Ball {
   pos: Vec2;
   vel: Vec2;
-  /** The first cell of the block of cells it knows. */
-  corner: Vec2;
-  /** One bit per cell of the block: set when the cell is its own. */
-  own: u32;
-  /** The cells it claimed in its last step. */
-  claimed: u32;
+  /** The cell it is on. */
+  own: Vec2;
+  /** The next cell along y, along x, and the three corners it can touch. */
+  nextY: Vec2;
+  nextX: Vec2;
+  nextXY: Vec2;
+  backX: Vec2;
+  backY: Vec2;
 }
 
-/** The bit of a cell in the block of a ball: none when the cell is not in it. */
-const bitOf = (ball: Ball, cell: Vec2): u32 => {
-  "use gpu";
-  const d = cell - ball.corner;
-  if (d.x < 0 || d.y < 0 || d.x >= BLOCK || d.y >= BLOCK) {
-    return 0;
-  }
-  return u32(1) << u32(d.x + d.y * BLOCK);
-};
+const NONE = vec2(-1, -1);
 
-/** A ball as the last frame left it, with what the board says of the cells around it. */
-const enter = (balls: Grid<Vec4>, board: Grid<number>, player: number): Ball => {
+/** A ball reflected off the walls of the board. */
+const walls = (pos: Vec2, vel: Vec2) => {
   "use gpu";
-  const state = balls.at(vec2(player, 0));
-  const corner = floor(state.xy) - REACH;
-  let own: u32 = 0;
-  for (let j = 0; j < BLOCK; j++) {
-    for (let i = 0; i < BLOCK; i++) {
-      if (board.at(corner + vec2(i, j)) === player) {
-        own |= u32(1) << u32(i + j * BLOCK);
-      }
-    }
+  const r = 0.5;
+  let p = pos;
+  let v = vel;
+  if (p.x + r > COLUMNS) {
+    v.x *= -1;
+    p.x -= 2 * (p.x + r - COLUMNS);
   }
-  return { pos: state.xy, vel: state.zw, corner, own, claimed: 0 };
-};
-
-/** Whether a cell is not the ball's own. */
-const foreign = (ball: Ball, cell: Vec2) => {
-  "use gpu";
-  return (ball.own & bitOf(ball, cell)) === 0;
-};
-
-/** The cell is the ball's own from now on. */
-const claim = (ball: Ball, cell: Vec2) => {
-  "use gpu";
-  const bit = bitOf(ball, cell);
-  ball.own |= bit;
-  ball.claimed |= bit;
-};
-
-/** The edges of the board send the ball back. */
-const edges = (ball: Ball) => {
-  "use gpu";
-  if (ball.pos.x + RADIUS > CELLS_X) {
-    ball.vel.x *= -1;
-    ball.pos.x -= 2 * (ball.pos.x + RADIUS - CELLS_X);
+  if (p.x - r < 0) {
+    v.x *= -1;
+    p.x -= 2 * (p.x - r);
   }
-  if (ball.pos.x - RADIUS < 0) {
-    ball.vel.x *= -1;
-    ball.pos.x -= 2 * (ball.pos.x - RADIUS);
+  if (p.y + r > ROWS) {
+    v.y *= -1;
+    p.y -= 2 * (p.y + r - ROWS);
   }
-  if (ball.pos.y + RADIUS > CELLS_Y) {
-    ball.vel.y *= -1;
-    ball.pos.y -= 2 * (ball.pos.y + RADIUS - CELLS_Y);
+  if (p.y - r < 0) {
+    v.y *= -1;
+    p.y -= 2 * (p.y - r);
   }
-  if (ball.pos.y - RADIUS < 0) {
-    ball.vel.y *= -1;
-    ball.pos.y -= 2 * (ball.pos.y - RADIUS);
-  }
+  return vec4(p.x, p.y, v.x, v.y);
 };
 
 /**
- * The ball touches the corner of a cell across from its own: `at` is that
- * corner, in its own cell. It takes the cell and bounces off the corner.
+ * One step of the ball `me`: it moves, bounces off the walls, then off the
+ * cells around it that are not its own, claiming each one it bounces off.
+ * The board is the one before the step.
  */
-const corner = (ball: Ball, cell: Vec2, at: Vec2) => {
+const step = (ball: Ball, board: Grid<number>, me: number): Ball => {
   "use gpu";
-  const away = fract(ball.pos) - at;
-  if (length(away) < RADIUS && foreign(ball, cell)) {
-    claim(ball, cell);
-    ball.vel = reflect(ball.vel, normalize(away));
+  const r = 0.5;
+  const r1 = 1 - r;
+  const moved = walls(ball.pos + ball.vel, ball.vel);
+  let pos = moved.xy;
+  let vel = moved.zw;
+  const cell = floor(pos);
+  let nextY = NONE;
+  let nextX = NONE;
+  let nextXY = NONE;
+  let backX = NONE;
+  let backY = NONE;
+
+  // The ball heads up and right in its own frame: the cells ahead of it are
+  // at +delta.
+  let delta = vec2(1, 1);
+  const flipX = vel.x < 0;
+  if (flipX) {
+    delta.x = -1;
+    pos.x *= -1;
+    vel.x *= -1;
   }
+  const flipY = vel.y < 0;
+  if (flipY) {
+    delta.y = -1;
+    pos.y *= -1;
+    vel.y *= -1;
+  }
+  if (fract(pos.y) > r1 && board.at(cell + vec2(0, delta.y)) !== me) {
+    nextY = cell + vec2(0, delta.y);
+    pos.y -= 2 * fract(pos.y + r);
+    vel.y *= -1;
+  }
+  if (fract(pos.x) > r1 && board.at(cell + vec2(delta.x, 0)) !== me) {
+    nextX = cell + vec2(delta.x, 0);
+    pos.x -= 2 * fract(pos.x + r);
+    vel.x *= -1;
+  }
+  // The corners: a ball that reaches one bounces off it like off a post.
+  const f = fract(pos);
+  if (f.x > r1 && f.y > r1 && board.at(cell + delta) !== me && length(vec2(1, 1) - f) < r) {
+    nextXY = cell + delta;
+    const normal = normalize(f - vec2(1, 1));
+    vel -= 2 * dot(vel, normal) * normal;
+  }
+  if (f.x < r && f.y > r1 && board.at(cell + vec2(-delta.x, delta.y)) !== me && length(vec2(0, 1) - f) < r) {
+    backX = cell + vec2(-delta.x, delta.y);
+    const normal = normalize(f - vec2(0, 1));
+    vel -= 2 * dot(vel, normal) * normal;
+  }
+  if (f.x > r1 && f.y < r && board.at(cell + vec2(delta.x, -delta.y)) !== me && length(vec2(1, 0) - f) < r) {
+    backY = cell + vec2(delta.x, -delta.y);
+    const normal = normalize(f - vec2(1, 0));
+    vel -= 2 * dot(vel, normal) * normal;
+  }
+  if (flipX) {
+    pos.x *= -1;
+    vel.x *= -1;
+  }
+  if (flipY) {
+    pos.y *= -1;
+    vel.y *= -1;
+  }
+  return { pos, vel, own: cell, nextY, nextX, nextXY, backX, backY };
 };
 
-/** The ball takes the cells it touches that are not its own, and bounces off them. */
-const collide = (ball: Ball) => {
+/** Whether `ball` claimed `cell` during its last step. */
+const claimed = (ball: Ball, cell: Vec2) => {
   "use gpu";
-  const cell = floor(ball.pos);
-  claim(ball, cell);
-  // Mirrored, so that the ball moves to the right and up: only the cells
-  // ahead of it are in its way.
-  const ahead = vec2(ball.vel.x < 0 ? -1 : 1, ball.vel.y < 0 ? -1 : 1);
-  ball.pos *= ahead;
-  ball.vel *= ahead;
-  const above = cell + vec2(0, ahead.y);
-  if (fract(ball.pos.y) > 1 - RADIUS && foreign(ball, above)) {
-    claim(ball, above);
-    ball.pos.y -= 2 * fract(ball.pos.y + RADIUS);
-    ball.vel.y *= -1;
-  }
-  const beside = cell + vec2(ahead.x, 0);
-  if (fract(ball.pos.x) > 1 - RADIUS && foreign(ball, beside)) {
-    claim(ball, beside);
-    ball.pos.x -= 2 * fract(ball.pos.x + RADIUS);
-    ball.vel.x *= -1;
-  }
-  corner(ball, cell + ahead, vec2(1, 1));
-  corner(ball, cell + vec2(-ahead.x, ahead.y), vec2(0, 1));
-  corner(ball, cell + vec2(ahead.x, -ahead.y), vec2(1, 0));
-  ball.pos *= ahead;
-  ball.vel *= ahead;
+  return (
+    length(ball.own - cell) < 0.5 ||
+    length(ball.nextY - cell) < 0.5 ||
+    length(ball.nextX - cell) < 0.5 ||
+    length(ball.nextXY - cell) < 0.5 ||
+    length(ball.backX - cell) < 0.5 ||
+    length(ball.backY - cell) < 0.5
+  );
 };
 
-/** One step of a ball. */
-const move = (ball: Ball) => {
-  "use gpu";
-  ball.claimed = 0;
-  ball.pos += ball.vel;
-  edges(ball);
-  collide(ball);
-};
-
-// --- The passes -----------------------------------------------------------------
-
-/** 1. Every ball, `steps` steps later. */
-const play = (balls: Grid<Vec4>, board: Grid<number>, steps: number) =>
-  compute([PLAYERS, 1], (cell) => {
+/** Every ball takes a step. */
+const move = (balls: Grid<Ball>, board: Grid<number>) =>
+  compute([BALLS, 1], (i) => {
     "use gpu";
-    const ball = enter(balls, board, cell.x);
-    for (let step = 0; step < steps; step++) {
-      move(ball);
-    }
-    return vec4(ball.pos.x, ball.pos.y, ball.vel.x, ball.vel.y);
+    return step(balls.at(i), board, i.x);
   });
 
-/**
- * 2. The board, `steps` steps later: a cell goes to the ball that claimed it
- * last. When two did on the same step, the one of the last player has it.
- */
-const paint = (balls: Grid<Vec4>, board: Grid<number>, steps: number) =>
-  compute([CELLS_X, CELLS_Y], (cell) => {
+/** Every cell takes the color of a ball that claimed it. */
+const paint = (board: Grid<number>, balls: Grid<Ball>) =>
+  compute([COLUMNS, ROWS], (cell) => {
     "use gpu";
     let owner = board.at(cell);
-    let last = -1;
-    for (let player = 0; player < PLAYERS; player++) {
-      const ball = enter(balls, board, player);
-      const bit = bitOf(ball, cell);
-      // Too far from this ball: it cannot claim the cell in this pass.
-      if (bit === 0) {
-        continue;
-      }
-      for (let step = 0; step < steps; step++) {
-        move(ball);
-        if ((ball.claimed & bit) !== 0 && step >= last) {
-          owner = player;
-          last = step;
-        }
+    for (let i = 0; i < BALLS; i++) {
+      if (claimed(balls.at(vec2(i, 0)), cell)) {
+        owner = i;
       }
     }
     return owner;
   });
 
-// --- The picture ----------------------------------------------------------------
+// --- The picture --------------------------------------------------------------
 
-/** A color from its hue, saturation and value, with smooth edges between the hues. */
+/** A smooth hue, saturation and value to RGB. */
 const hsv = (c: Vec3) => {
   "use gpu";
-  const rgb = abs(mod(vec3(0, 4, 2) + c.x * 6, 6) - 3) - 1;
-  return mix(vec3(1), smoothstep(0, 1, rgb), c.y) * c.z;
+  const rgb = smoothstep(vec3(0), vec3(1), abs(mod(c.x * 6 + vec3(0, 4, 2), vec3(6)) - 3) - 1);
+  return c.z * mix(vec3(1), rgb, c.y);
 };
 
-/** The color of a player: gray for nobody. */
-const colorOf = (player: number) => {
+const colorOf = (owner: number) => {
   "use gpu";
-  if (player < 0) {
+  if (owner < 0) {
     return vec3(0.5);
   }
-  // Past eight players, neighbors get hues that are far apart.
-  const waves = floor(PLAYERS / 8) + 1;
-  const hue = mod(player, waves) / waves + floor(player / waves) / PLAYERS;
-  return hsv(vec3(HUE_OFFSET + hue, 0.6, 0.8));
+  return hsv(vec3(HUE + owner / BALLS, 0.6, 0.8));
 };
 
-/**
- * The board, as large as it fits in the picture, and the balls over it. The
- * original turns its colors to linear light for its screen; this picture is
- * drawn as it is, so they are left as they are.
- */
-const draw = (balls: Grid<Vec4>, board: Grid<number>, size: number) =>
-  compute([size, size], (pixel) => {
+const show = (board: Grid<number>, balls: Grid<Ball>, width: number, height: number) =>
+  compute([width, height], (pixel) => {
     "use gpu";
-    const cells = vec2(CELLS_X, CELLS_Y);
-    // The side of a cell, in pixels.
-    const side = min(size / CELLS_X, size / CELLS_Y);
-    const at = pixel - (vec2(size) - cells * side) / 2;
-    const cell = floor(at / side);
-    if (cell.x < 0 || cell.y < 0 || cell.x >= CELLS_X || cell.y >= CELLS_Y) {
+    const cells = vec2(COLUMNS, ROWS);
+    // The board, as large as it fits, in the middle.
+    const screen = vec2(width, height);
+    const size = floor(min(screen, vec2(height * COLUMNS / ROWS, width * ROWS / COLUMNS)));
+    const off = floor((screen - size) / 2);
+    const mid = pixel - off;
+    if (mid.x < 0 || mid.y < 0 || mid.x >= size.x || mid.y >= size.y) {
       return vec4(0, 0, 0, 1);
     }
-    let col = colorOf(board.at(cell));
-    // Darker on the pixels at the edge of a cell.
-    const before = floor((at - 1) / side);
-    const after = floor((at + 1) / side);
-    if (
-      before.x !== cell.x ||
-      before.y !== cell.y ||
-      after.x !== cell.x ||
-      after.y !== cell.y
-    ) {
+    const c = floor((mid * cells) / size);
+    const before = floor(((mid - 1) * cells) / size);
+    const after = floor(((mid + 1) * cells) / size);
+    let col = colorOf(board.at(c));
+    // A darker line between cells.
+    if (length(before - c) > 0 || length(after - c) > 0) {
       col *= 0.8;
     }
-    for (let player = 0; player < PLAYERS; player++) {
-      const tint = colorOf(player);
-      const d = length(at + 0.5 - balls.at(vec2(player, 0)).xy * side);
-      const r = side / 2 - 0.5;
-      // A disc, darker than its cells, and a ring around it, darker still.
-      col = mix(tint * 0.8, col, smoothstep(-0.1, 0.1, d - r));
-      col = mix(tint * 0.4, col, smoothstep(-0.5, 0.5, abs(d - r) - 1));
+    const r = size.x / COLUMNS / 2 - 0.5;
+    for (let i = 0; i < BALLS; i++) {
+      const own = colorOf(i);
+      const d = length(mid + 0.5 - (balls.at(vec2(i, 0)).pos * size) / cells);
+      col = mix(own * 0.8, col, smoothstep(-0.1, 0.1, d - r));
+      col = mix(own * 0.4, col, smoothstep(-0.5, 0.5, abs(d - r) - 1));
     }
+    // compute.toys shows its screen in sRGB, and the original raised the
+    // color to 2.2 to undo it: the playground shows the color as it is.
     return vec4(col, 1);
   });
 
-// --- The CPU --------------------------------------------------------------------
+// --- The CPU ------------------------------------------------------------------
 
-// The balls and the board stay on the GPU, from one frame to the next.
-let balls: Grid<Vec4> | undefined;
+/** The random numbers of the original, PCG 3D, on the CPU. */
+const pcg3d = (x: number, y: number, z: number) => {
+  let v = [x, y, z].map((c) => (Math.imul(c, 1664525) + 1013904223) >>> 0);
+  const mixAll = () => {
+    v[0] = (v[0] + Math.imul(v[1], v[2])) >>> 0;
+    v[1] = (v[1] + Math.imul(v[2], v[0])) >>> 0;
+    v[2] = (v[2] + Math.imul(v[0], v[1])) >>> 0;
+  };
+  mixAll();
+  v = v.map((c) => (c ^ (c >>> 16)) >>> 0);
+  mixAll();
+  return v.map((c) => c / 0xffffffff);
+};
+
+/** Where the balls start: one in each sixth of the board, heading anywhere. */
+const start = () =>
+  Array.from({ length: BALLS }, (_, i) => {
+    const [, y] = pcg3d(i, 0, SEED);
+    const [dx, dy] = pcg3d(i, 0, SEED + 1).map((c) => c * 2 - 1);
+    const n = Math.hypot(dx, dy);
+    return vec4((i + 0.5) * (COLUMNS / BALLS), y * (ROWS - 1) + 0.5, (dx / n) * SPEED, (dy / n) * SPEED);
+  });
+
+let balls: Grid<Ball> | undefined;
 let board: Grid<number> | undefined;
 
-export const render = (_time?: number, _mouse?: unknown, size = 256) => {
-  if (!balls || !board) {
-    balls = serve();
-    board = empty();
+export const render = ({ frame, width, height }: RenderContext) => {
+  if (frame === 0 || !balls || !board) {
+    const starts = start();
+    balls = compute([BALLS, 1], (i) => {
+      "use gpu";
+      const s = starts[i.x];
+      return { pos: s.xy, vel: s.zw, own: NONE, nextY: NONE, nextX: NONE, nextXY: NONE, backX: NONE, backY: NONE };
+    });
+    board = compute([COLUMNS, ROWS], () => {
+      "use gpu";
+      return NOBODY;
+    });
   }
-  // A pass plays fewer steps than a ball takes to cross a cell.
-  for (let left = SPEED; left > 0; left -= MAX_STEPS) {
-    const steps = Math.min(left, MAX_STEPS);
-    const moved = play(balls, board, steps);
-    board = paint(balls, board, steps);
-    balls = moved;
+  for (let i = 0; i < STEPS; i++) {
+    balls = move(balls, board);
+    board = paint(board, balls);
   }
-  return draw(balls, board, size);
+  return show(board, balls, width, height);
 };

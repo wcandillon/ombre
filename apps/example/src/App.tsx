@@ -1,18 +1,50 @@
 import { javascript } from "@codemirror/lang-javascript";
+import { codeFolding, foldEffect } from "@codemirror/language";
+import type { EditorView } from "@codemirror/view";
 import { githubLightInit } from "@uiw/codemirror-theme-github";
 import CodeMirror from "@uiw/react-codemirror";
+import type { Mouse } from "@wcandillon/retine";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 
-import { examples, linked, linkTo, type Example } from "./lib/examples";
+import {
+  examples,
+  importsOf,
+  linked,
+  linkTo,
+  modules,
+  type Example,
+} from "./lib/examples";
 import {
   compileSource,
   loadProgram,
   type Compiled,
-  type Mouse,
   type Picture,
 } from "./lib/playground";
 
-const extensions = [javascript({ jsx: true, typescript: true })];
+/** The scene, in its units: a 1080p picture. Its pixels are another matter. */
+const SCENE = { width: 1920, height: 1080 };
+
+const extensions = [javascript({ jsx: true, typescript: true }), codeFolding()];
+
+/**
+ * Folds each import that takes more than one line: what a program imports
+ * stands between its reader and what it does. The fold gutter opens it.
+ */
+const foldImports = (view: EditorView) => {
+  const { doc } = view.state;
+  const effects = [
+    ...doc.toString().matchAll(/^import\s*\{[^}]*\}\s*from\s*"[^"]+";?/gm),
+  ]
+    .map(({ index, 0: statement }) => ({
+      from: doc.lineAt(index).to,
+      to: index + statement.length,
+    }))
+    .filter(({ from, to }) => to > from)
+    .map((range) => foldEffect.of(range));
+  if (effects.length > 0) {
+    view.dispatch({ effects });
+  }
+};
 const theme = githubLightInit({
   settings: {
     background: "#fafafa",
@@ -39,6 +71,10 @@ const same = (a: Picture[], b: Picture[]) =>
 export const App = () => {
   const [example, setExample] = useState<Example>(() => linked(location));
   const [source, setSource] = useState(example.source);
+  // The modules, as they are being edited, by the name a program imports
+  // them with; and the file the editor shows: the program, or one of them.
+  const [texts, setTexts] = useState(modules);
+  const [file, setFile] = useState<string>();
   const [compiled, setCompiled] = useState<Compiled>();
   const [error, setError] = useState<string>();
   const [running, setRunning] = useState<Running>();
@@ -49,14 +85,27 @@ export const App = () => {
   const [generation, setGeneration] = useState(0);
   const canvases = useRef<(HTMLCanvasElement | null)[]>([]);
   const mouse = useRef<Mouse>({ x: 0, y: 0, down: false });
-  // The side of the picture in device pixels: the canvas as it is shown,
-  // times the pixel ratio of the screen.
-  const size = useRef(512);
+  // The size of the picture in device pixels: the canvas as it is shown,
+  // times the pixel ratio of the screen. It has the aspect of the scene.
+  const size = useRef({ width: 384, height: 216 });
 
   const open = (next: Example) => {
     setExample(next);
     setSource(next.source);
+    setTexts(modules);
+    setFile(undefined);
   };
+
+  // What the program imports, with what those modules import: the files of
+  // the program, after its own.
+  const imported = importsOf(source, texts);
+  const editing = imported.some(([name]) => name === file) ? file : undefined;
+  const files = [
+    { name: undefined, title: `${example.id}.tsx` },
+    ...imported.map(([name]) => ({ name, title: `${name.slice(2)}.tsx` })),
+  ];
+  // Only what the program imports is compiled with it.
+  const sent = JSON.stringify(Object.fromEntries(imported));
 
   // Each example is a link, `/examples/<name>`: going back and forth follows
   // it. The address always shows the link to the example that is open.
@@ -73,13 +122,12 @@ export const App = () => {
     return () => removeEventListener("popstate", follow);
   }, []);
 
-  // The pointer over the picture, in the pixels of the grid it shows: the
-  // canvas is drawn at another size than the grid it holds.
+  // The pointer over the picture, in units of the scene: whatever the size
+  // of the canvas, and of the grid it shows.
   const point = (event: PointerEvent<HTMLCanvasElement>) => {
-    const canvas = event.currentTarget;
-    const box = canvas.getBoundingClientRect();
-    mouse.current.x = ((event.clientX - box.left) * canvas.width) / box.width;
-    mouse.current.y = ((event.clientY - box.top) * canvas.height) / box.height;
+    const box = event.currentTarget.getBoundingClientRect();
+    mouse.current.x = ((event.clientX - box.left) * SCENE.width) / box.width;
+    mouse.current.y = ((event.clientY - box.top) * SCENE.height) / box.height;
   };
 
   // Compile the program a moment after the last keystroke, then run it every
@@ -88,7 +136,7 @@ export const App = () => {
     let live = true;
     const timer = setTimeout(async () => {
       try {
-        const next = await compileSource(source);
+        const next = await compileSource(source, JSON.parse(sent));
         if (!live) {
           return;
         }
@@ -101,15 +149,24 @@ export const App = () => {
         const start = performance.now();
         let last = start;
         let fps = 0;
-        while (live) {
-          const shown = canvases.current[0]?.getBoundingClientRect().width ?? 0;
+        for (let count = 0; live; count++) {
+          const shown =
+            canvases.current[0]?.getBoundingClientRect().height ?? 0;
           if (shown > 0) {
-            size.current = Math.max(16, Math.round(shown * devicePixelRatio));
+            const height = Math.max(9, Math.round(shown * devicePixelRatio));
+            size.current = {
+              width: Math.round((height * SCENE.width) / SCENE.height),
+              height,
+            };
           }
           const frame = await program.frame(
-            (performance.now() - start) / 1000,
-            mouse.current,
-            size.current,
+            {
+              time: (performance.now() - start) / 1000,
+              frame: count,
+              mouse: mouse.current,
+              ...size.current,
+              scale: size.current.height / SCENE.height,
+            },
             canvases.current,
           );
           const now = performance.now();
@@ -139,7 +196,7 @@ export const App = () => {
       live = false;
       clearTimeout(timer);
     };
-  }, [source]);
+  }, [source, sent]);
 
   const tabs = compiled
     ? [
@@ -191,14 +248,32 @@ export const App = () => {
       </aside>
 
       <section className="panel program">
-        <header>Program</header>
+        <header>
+          <nav className="tabs files">
+            {files.map(({ name, title }) => (
+              <button
+                key={title}
+                className={name === editing ? "active" : ""}
+                onClick={() => setFile(name)}
+              >
+                {title}
+              </button>
+            ))}
+          </nav>
+        </header>
         <div className="panel-content">
           <CodeMirror
-            value={source}
+            key={`${example.id}:${editing ?? ""}`}
+            value={editing ? texts[editing] : source}
             height="100%"
             theme={theme}
             extensions={extensions}
-            onChange={setSource}
+            onCreateEditor={foldImports}
+            onChange={(text) =>
+              editing
+                ? setTexts((current) => ({ ...current, [editing]: text }))
+                : setSource(text)
+            }
           />
         </div>
       </section>
@@ -213,8 +288,8 @@ export const App = () => {
                     ref={(canvas) => {
                       canvases.current[i] = canvas;
                     }}
-                    width={256}
-                    height={256}
+                    width={384}
+                    height={216}
                     onPointerDown={(event) => {
                       event.currentTarget.setPointerCapture(event.pointerId);
                       point(event);

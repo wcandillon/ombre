@@ -42,10 +42,11 @@ const touches = (shape: Shape, tile: Vec2) => {
 // Components: a function of props that returns a color, or an element.
 const Drawings = ({ drawings }: { drawings: Drawing[] }) => {
   "use gpu";
-  const { p, screen } = useCompute();
+  const { globalInvocationId, gridSize } = useCompute();
+  const p = globalInvocationId + 0.5;
   let dst = vec4(1, 1, 1, 1);
   for (const { shape, shade } of drawings) {
-    dst = mix(dst, shade(p / screen), saturate(0.5 - shape(p)));
+    dst = mix(dst, shade(p / gridSize), saturate(0.5 - shape(p)));
   }
   return dst;
 };
@@ -83,6 +84,16 @@ export const wideTwoPass = (drawings: Drawing[]) => {
     return tiles.at(p / TILE);
   });
   return { tiles, image };
+};
+
+/** The same two passes, with the CPU reading the tiles in between: the tile pass can run again meanwhile, on another scene. */
+export const slowTwoPass = async (drawings: Drawing[]) => {
+  const tiles = compute([16, 16], (tile) => <Tile tile={tile} drawings={drawings} />);
+  await tiles;
+  return compute([256, 256], (p) => {
+    "use gpu";
+    return tiles.at(p / TILE);
+  });
 };
 
 const CYAN = vec4(0, 1, 1, 1);
