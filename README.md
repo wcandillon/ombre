@@ -11,13 +11,15 @@ This project was born from writing the ["WebGPU for Two Computers"](https://wcan
 npm install @wcandillon/retine
 ```
 
-## Two boundaries, one syntax each
+## Two questions, one syntax each
 
-A Rétine program can cross two boundaries: the one between the CPU and the GPU, and the one between a GPU pass and the next.
-The compiler needs to know about each crossing statically, so each one has its own syntax.
+A Rétine program crosses two boundaries: the one between the CPU and the GPU, and the one between a GPU pass and the next.
+To compile it, the compiler needs two answers about every function, and it needs them before the program runs:
 
-The first boundary is marked by the `"use gpu"` directive: it tells the compiler that a function runs on the GPU.
-The second boundary is marked by JSX: an element such as `<Drawings drawings={tiled} />` is a function and its props, invoked in the next GPU pass.
+- **Where does it run?** A function marked with the `"use gpu"` directive runs on the GPU. The rest runs on the CPU.
+- **When is it called?** A plain call is made now. An element such as `<Drawings drawings={tiled} />` is a call written down instead of made: a function and its props, called in the next GPU pass.
+
+Here JSX is not markup: it is a deferred call.
 
 The program below draws a flower. It compiles to a completely self-contained GPU program: `flower` is made on the CPU and called on the GPU, and the pass renders the element `<Drawings />`, once per pixel.
 
@@ -85,7 +87,8 @@ const solid = ({ color }: { color: Vec4 }): Shade => () => {
 // A component: it runs once per pixel, in the pass that renders it.
 const Drawings = ({ drawings, paper }: { drawings: Drawing[]; paper: Vec4 }) => {
   "use gpu";
-  const { p } = useCompute();
+  const { globalInvocationId } = useCompute();
+  const p = globalInvocationId + 0.5;
   let dst = paper;
   for (const { shape, shade } of drawings) {
     dst = mix(dst, shade(p), saturate(0.5 - shape(p)));
@@ -138,13 +141,18 @@ From there, the [examples](https://wcandillon.github.io/retine/examples/flowers)
 Rétine's compiler reads your module with TypeScript's type checker and splits it in two: JavaScript for the CPU, and one WGSL module per pass for the GPU.
 In the [playground](https://wcandillon.github.io/retine/examples/hello-world) you can see various examples of programs and what they compile to.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="apps/docs/public/images/program-passes-dark.png" />
+  <img src="apps/docs/public/images/program-passes-light.png" alt="One module, program.tsx, holds code that runs on the CPU, functions marked use gpu that run on the GPU, and JSX elements that run in the next pass. The compiler turns it into program.js for the CPU and one WGSL module for each pass, as many as the program needs." width="760" />
+</picture>
+
 On the CPU, a closure becomes the record of what it captured. Calling `flower` runs none of its body: it returns `{ $closure: 1, captures: { c, r, petals, turn } }`.
 When a pass runs, that record is written into a buffer. On the GPU, `shape(p)` switches on its kind and calls the body of `flower` with `c`, `r`, `petals` and `turn`.
 
-`useCompute()` is how a GPU function asks which cell it runs for: `p` is the center of the cell, and `screen` the size of the grid.
+`useCompute()` is how a GPU function asks which invocation it is, with WebGPU's names: `globalInvocationId` is the cell it computes (whole numbers from 0, so `globalInvocationId + 0.5` is the center of the cell), and `gridSize` the size of the grid.
 It is not a React hook and keeps no state: the compiler replaces it with a value that each pass makes once per cell and hands to every GPU function it calls.
-It reads the pass that renders the component, not the one that made the element: in the tiled program, `<Drawings />` is made per tile and rendered per pixel, so its `p` is a pixel.
-That is why `p` is not a prop. See [Components](https://wcandillon.github.io/retine/docs/components#what-usecompute-reads).
+It reads the pass that renders the component, not the one that made the element: in the tiled program, `<Drawings />` is made per tile and rendered per pixel, so its `globalInvocationId` is a pixel.
+That is why the pixel is not a prop. See [Components](https://wcandillon.github.io/retine/docs/components#what-usecompute-reads).
 
 Rétine's shaders are compiled ahead of time, so they cannot be recompiled at runtime. If you need runtime compilation, [let us know](https://github.com/wcandillon/retine/issues).
 

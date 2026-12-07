@@ -48,10 +48,17 @@ const resolve = (from: string, file: string) => {
  * imported module comes once, without its exports and with its imports of
  * the language merged into one. The lines of `file` keep their numbers, so
  * the compiler's errors point where they should.
+ *
+ * A module is read from its file, unless `texts` has its text, by its path:
+ * the playground compiles the modules as they are being edited.
+ *
+ * The modules come after the program, so the top level of the program cannot
+ * read a constant of one: it is not declared yet. A function can.
  */
 export const inline = (
   file: string,
   source = fs.readFileSync(file, "utf8"),
+  texts: Record<string, string> = {},
 ) => {
   const own = new Set<string>();
   const needed = new Map<string, string>();
@@ -74,7 +81,10 @@ export const inline = (
       }
       if (!seen.has(module)) {
         seen.add(module);
-        const body = visit(module, fs.readFileSync(module, "utf8"));
+        const body = visit(
+          module,
+          texts[module] ?? fs.readFileSync(module, "utf8"),
+        );
         modules.push(
           `// --- ${path.basename(module)}, inlined ---\n${body
             .replace(

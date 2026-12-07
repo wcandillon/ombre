@@ -17,7 +17,7 @@ Rétine supports what its examples and tests use, and little more.
 - **Tuples:** `[number, number]`, `[Vec2, Vec2]`... become a WGSL `array<T, N>`, held in place. Their items have one type. They are read with `t[i]`, `const [a, b] = t`, `for...of`, `length` and the methods of arrays, and written with `t[i] = x`. `Tuple<T, N>` writes the type of one, up to 998 items: TypeScript counts to `N`.
 - **Objects:** an object literal is a struct, typed by TypeScript: `return { dist, flower }`. It lists every field, and holds no array. A tuple literal, `[a, b]`, needs a tuple type: `tuple(a, b)` does not.
 - **References:** an object passed to a function that changes it is passed as a pointer. A closure cannot change what it is passed, and what a pass captured cannot be changed.
-- **One module.** A program can import types, but not a GPU function from another module: the compiler reads all its GPU code in one file. The playground has a trick for it: its examples import from `./flowers`, and that module is pasted at the end of the program before it is compiled ([`inline.ts`](https://github.com/wcandillon/retine/blob/main/packages/retine/src/inline.ts)). It is not part of the package. A name declared at the top of both is refused, rather than merged.
+- **One module.** A program can import types, but not a GPU function from another module: the compiler reads all its GPU code in one file. The playground has a trick for it: its examples import from `./flowers`, `./cards`, `./drawings` or `./paper`, and those modules are pasted at the end of the program before it is compiled ([`inline.ts`](https://github.com/wcandillon/retine/blob/main/packages/retine/src/inline.ts)). It is not part of the package. A name declared at the top of both is refused, rather than merged, and the top level of the program cannot read a constant of a module: it is declared after it.
 
 ## Lists have a capacity
 
@@ -38,7 +38,7 @@ The capacity is chosen when compiling, for every cell. A real version could coun
 
 - A closure is made on the CPU. It cannot capture an array, only a tuple. It has no type parameter: the tuple it captures has one length. A function of the module, used as a value, is a closure that captured nothing.
 - An element is made on the GPU. JSX in CPU code is refused.
-- The kinds of a closure type are closed when compiling: a new kind is a new shader.
+- The kinds of a closure type are closed when compiling: a new kind is a new shader. A closure that no code that runs makes is not one of them.
 
 ## Memory
 
@@ -69,5 +69,5 @@ Grids need memory with a lifetime the program states, a frame for instance, wher
 ## Types and tooling
 
 - **Operators need `"use gpu"`.** `p / 16` on vectors only type-checks inside a function that carries the directive. It relies on [tsover](https://github.com/software-mansion-labs/tsover), a TypeScript that supports operator overloading.
-- **GPU code does not run on the CPU.** A component cannot be called from JavaScript, for hit testing for instance.
+- **GPU code does not run on the CPU.** A component cannot be called from JavaScript, for hit testing for instance. WGSL's functions do, `mix`, `normalize` or `cross`, but the operators on vectors do not: on the CPU, `a - b` is written `vec3(a.x - b.x, ...)`.
 - **The compiler needs Node.** It uses TypeScript's type checker, which is why the playground compiles in its dev server.

@@ -67,8 +67,8 @@ describe("the size of a pass", () => {
 export const fill = (width: number, height: number) =>
   compute([width, height], (cell) => {
     "use gpu";
-    const { screen } = useCompute();
-    return vec4(cell.x, cell.y, screen.x, screen.y);
+    const { gridSize } = useCompute();
+    return vec4(cell.x, cell.y, gridSize.x, gridSize.y);
   });
 `,
     );
@@ -224,6 +224,62 @@ export const run = (filter: number) => {
     // What the CPU uploads keeps the names of the program.
     const { values } = await program.run(10);
     expect(values).toEqual([{ x: 20, y: 3, z: 2, w: 121 }]);
+  });
+});
+
+describe("what can run", () => {
+  test("a closure only code that never runs makes adds no kind, and a pass it would dispatch is not compiled", async () => {
+    const file = path.resolve(".retine", "unused.tsx");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(
+      file,
+      `import { compute, length, vec4, type Vec2 } from "@wcandillon/retine";
+type Shape = (p: Vec2) => number;
+const circle = ({ c, r }: { c: Vec2; r: number }): Shape => (p) => {
+  "use gpu";
+  return length(p - c) - r;
+};
+// Never called: a kind of Shape only if it were.
+const square = ({ c, r }: { c: Vec2; r: number }): Shape => (p) => {
+  "use gpu";
+  return length(p - c) - r * 2;
+};
+// Called only by \`never\`, which nothing calls.
+const twice = (shape: Shape) => {
+  const doubled = ({ shape }: { shape: Shape }): Shape => (p) => {
+    "use gpu";
+    return 2 * shape(p);
+  };
+  return doubled({ shape });
+};
+const never = () =>
+  compute([1, 1], () => {
+    "use gpu";
+    return vec4(0);
+  });
+const unused = () => [never(), twice(square({ c: { x: 0, y: 0 } as Vec2, r: 1 }))];
+export const run = (c: Vec2) => {
+  const shape = circle({ c, r: 1 });
+  return compute([2, 1], (p) => {
+    "use gpu";
+    return vec4(shape(p));
+  });
+};
+`,
+    );
+    const { program, manifest, js } = await load(".retine/unused.tsx");
+    expect(manifest.kernels).toHaveLength(1);
+    const [{ wgsl }] = manifest.kernels;
+    expect(wgsl).toContain("struct Shape {\n  kind: u32,\n  k1: Shape_1,\n}");
+    expect(js).toContain("const circle = ({ c, r }) => __gpu.closure(1, { c, r });");
+    // What cannot run is left to throw, should it ever run.
+    expect(js).toContain("const square = ({ c, r }) => __gpu.gpuOnly();");
+    expect(js).toMatch(/unused/);
+    const { values } = await program.run({ x: 1, y: 0 });
+    expect(values).toEqual([
+      { x: 0, y: 0, z: 0, w: 0 },
+      { x: -1, y: -1, z: -1, w: -1 },
+    ]);
   });
 });
 

@@ -1,3 +1,10 @@
+// Wildflowers: flowers no one drew. A flower is a stack of layers: a ring of
+// petals, a scalloped heart, a star, stamens, a dot. A layer is a closure, and
+// the CPU picks them, their sizes and their colors from a seed: every flower
+// is new data, never new code. The GPU calls whatever layers a card holds.
+//
+// Every few seconds, a card gets a new flower. Press a card to plant one.
+
 import {
   clamp,
   color,
@@ -5,9 +12,9 @@ import {
   floor,
   max,
   min,
+  mix,
   u32,
   vec2,
-  vec4,
   type Color,
   type RenderContext,
   type Tuple,
@@ -16,27 +23,8 @@ import {
   type Vec4,
 } from "@wcandillon/retine";
 
-import {
-  capsule,
-  circle,
-  fill,
-  fold,
-  next,
-  onCard,
-  petal,
-  place,
-  smoothUnion,
-  TAU,
-  type Card,
-  type Petal,
-} from "./flowers";
-
-// Wildflowers: flowers no one drew. A flower is a stack of layers: a ring of
-// petals, a scalloped heart, a star, stamens, a dot. A layer is a closure, and
-// the CPU picks them, their sizes and their colors from a seed: every flower
-// is new data, never new code. The GPU calls whatever layers a card holds.
-//
-// Every few seconds, a card gets a new flower. Press a card to plant one.
+import { onCard, type Card } from "./cards";
+import { capsule, circle, fill, fold, next, place, ring, scallop, smoothUnion, star, TAU, type Petal } from "./flowers";
 
 // --- Parameters (edit me) -----------------------------------------------------
 
@@ -83,10 +71,8 @@ const petals =
   ({ count, turn, shape, ink, deep }: { count: number; turn: number; shape: Petal; ink: Vec4; deep: Vec4 }): Layer =>
   (dst, p, px) => {
     "use gpu";
-    const own = fold(p, count, turn);
-    const a = petal(own, shape);
-    const b = petal(next(own, count), shape);
-    return fill(fill(dst, min(a, b), px, ink.xyz), max(a, b), px, deep.xyz);
+    const { union, overlap } = ring(p, count, turn, shape);
+    return fill(fill(dst, union, px, ink.xyz), overlap, px, deep.xyz);
   };
 
 /** Round petals: a ring of discs around a disc that fills it, darker where two overlap. */
@@ -97,25 +83,24 @@ const lobes =
     const own = fold(p, count, 0);
     const a = circle(own, vec2(0, at), radius);
     const b = circle(next(own, count), vec2(0, at), radius);
-    const ring = min(min(a, b), circle(p, vec2(0), at));
-    return fill(fill(dst, ring, px, ink.xyz), max(a, b), px, deep.xyz);
+    const all = min(min(a, b), circle(p, vec2(0), at));
+    return fill(fill(dst, all, px, ink.xyz), max(a, b), px, deep.xyz);
   };
 
 /** A disc of radius `at`, with a ring of lobes on its edge. */
-const scallop =
+const frill =
   ({ count, turn, at, radius, ink }: { count: number; turn: number; at: number; radius: number; ink: Vec4 }): Layer =>
   (dst, p, px) => {
     "use gpu";
-    return fill(dst, min(circle(p, vec2(0), at), circle(fold(p, count, turn), vec2(0, at), radius)), px, ink.xyz);
+    return fill(dst, scallop(p, count, turn, at, radius), px, ink.xyz);
   };
 
 /** Thin lenses through the center, each webbed to the next. */
-const star =
-  ({ rays, ray, web, ink }: { rays: number; ray: Petal; web: number; ink: Vec4 }): Layer =>
+const rays =
+  ({ count, ray, web, ink }: { count: number; ray: Petal; web: number; ink: Vec4 }): Layer =>
   (dst, p, px) => {
     "use gpu";
-    const own = fold(p, rays, 0.5);
-    return fill(dst, smoothUnion(petal(own, ray), petal(next(own, rays), ray), web), px, ink.xyz);
+    return fill(dst, star(p, count, 0.5, ray, web), px, ink.xyz);
   };
 
 /** Thin stems, each swelling into a disc at its end. */
@@ -216,7 +201,7 @@ const grow = (seed: number): Flower => {
     const more = between(1, 1.12);
     back = lobes({ count, at: 1 - more * radius, radius: more * radius, ink: ink("petal"), deep: ink("deep") });
   } else {
-    back = scallop({ count: 2 * count, turn: 0, at: 0.8, radius: 0.2, ink: ink("petal") });
+    back = frill({ count: 2 * count, turn: 0, at: 0.8, radius: 0.2, ink: ink("petal") });
   }
 
   // Sometimes a second ring, turned half a petal when it has as many.
@@ -244,11 +229,11 @@ const grow = (seed: number): Flower => {
   const heart = between(0.22, 0.32);
   const disk =
     random() < 0.55
-      ? scallop({ count: pick([8, 10, 12, 16]), turn: 0.5, at: 0.7 * heart, radius: 0.3 * heart, ink: ink("heart") })
+      ? frill({ count: pick([8, 10, 12, 16]), turn: 0.5, at: 0.7 * heart, radius: 0.3 * heart, ink: ink("heart") })
       : disc({ radius: 0.9 * heart, ink: ink("heart") });
   const ray: Petal = { at: 0, halfWidth: 0.03, halfLength: 0.85 * heart, soft: 0, point: 0 };
   const details = [
-    star({ rays: pick([6, 8, 12]), ray, web: 0.05, ink: ink("detail") }),
+    rays({ count: pick([6, 8, 12]), ray, web: 0.05, ink: ink("detail") }),
     stamens({ count: pick([6, 8]), length: 0.75 * heart, tip: 0.04, ink: ink("detail") }),
     seeds({ count: pick([8, 10, 12]), at: 0.55 * heart, radius: 0.025, ink: ink("detail") }),
     nothing(),
@@ -331,18 +316,12 @@ export const render = ({ time, mouse, width, height, scale }: RenderContext) => 
   const beds: Bed[] = plots.map(({ seed, before, planted: at }) => {
     const age = time - at;
     const flower = sow(age < WILT ? before : seed);
-    const t = Math.min(Math.max((age - WILT) / BLOOM, 0), 1);
+    const t = clamp((age - WILT) / BLOOM, 0, 1);
     // Gently in and out: it slows down as it closes, and as it opens, just a little past, then back.
     const bloom = age < WILT ? (1 - age / WILT) ** 2 : 1 + 1.6 * (t - 1) ** 3 + 0.6 * (t - 1) ** 2;
     const from = sow(before).ground;
     const to = sow(seed).ground;
-    const k = Math.min(Math.max(age / WILT, 0), 1);
-    const ground = vec4(
-      from.x + (to.x - from.x) * k,
-      from.y + (to.y - from.y) * k,
-      from.z + (to.z - from.z) * k,
-      1,
-    );
+    const ground = mix(from, to, clamp(age / WILT, 0, 1));
     return { flower, bloom, ground };
   });
   const paper = color(PAPER);

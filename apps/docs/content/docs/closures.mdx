@@ -80,7 +80,7 @@ const circle = ({ c, r }: { c: Vec2; r: number }): Shape => (p) => {
 };
 ```
 
-Every closure of the module with the type `Shape` is a kind of `Shape`.
+Every closure of the module with the type `Shape` is a kind of `Shape`, if the program can make it: see [Kinds the program makes](#kinds-the-program-makes).
 The struct has a field per kind, holding the captures of that kind:
 
 ```wgsl
@@ -116,6 +116,40 @@ Kind 0 is no function at all: calling it returns zero.
 The set of functions a value can be is known when compiling. A call costs a `switch`, not an indirect jump.
 New props are data: a flower of twelve petals is the same shader as a flower of eight.
 A new kind of shape is a new case, so a new shader.
+
+## Kinds the program makes
+
+A closure is a kind of its type only if the code that makes it can run.
+What runs is the top level of the module, what it exports, and every function of the module that something that runs names.
+A factory that nothing calls, `square` here, adds no kind:
+
+```tsx
+const circle = ({ c, r }: { c: Vec2; r: number }): Shape => (p) => {
+  "use gpu";
+  return length(p - c) - r;
+};
+
+// Never called.
+const square = ({ c, r }: { c: Vec2; r: number }): Shape => (p) => {
+  "use gpu";
+  return max(abs(p - c).x, abs(p - c).y) - r;
+};
+
+export const render = () => {
+  const shape = circle({ c: vec2(128, 128), r: 25 });
+  // ...
+};
+```
+
+```wgsl
+struct Shape {
+  kind: u32,
+  k1: Shape_1,
+}
+```
+
+So a module of shared closures costs a program only the ones it uses: in the playground, Meadow, Bouquet and Focus share the shapes and shades of `drawings.tsx`, and each one's `Shade` has the kinds it makes.
+A pass that nothing dispatches is not compiled either.
 
 ## From the record to the struct
 

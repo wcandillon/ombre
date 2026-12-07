@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 
 import ts from "typescript";
 
+import { color, type Color } from "./colors";
 import {
   arrayLayout,
   inUniform,
@@ -147,8 +148,8 @@ const CTX: StructType = {
   k: "struct",
   name: "Ctx",
   fields: [
-    { name: "p", type: VEC2 },
-    { name: "screen", type: VEC2 },
+    { name: "globalInvocationId", type: VEC2 },
+    { name: "gridSize", type: VEC2 },
   ],
 };
 
@@ -519,6 +520,28 @@ export const compile = (
     return undefined;
   };
 
+  /** The text `node` is, if it is known when compiling: a literal, or a module constant that is one. */
+  const knownString = (node: ts.Expression): string | undefined => {
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+      return node.text;
+    }
+    if (ts.isAsExpression(node) || ts.isParenthesizedExpression(node)) {
+      return knownString(node.expression);
+    }
+    const decl = ts.isIdentifier(node)
+      ? resolve(node)?.valueDeclaration
+      : undefined;
+    if (
+      decl &&
+      ts.isVariableDeclaration(decl) &&
+      decl.initializer &&
+      !enclosingFn(decl)
+    ) {
+      return knownString(decl.initializer);
+    }
+    return undefined;
+  };
+
   // Types, from TypeScript's.
 
   const structs = new Map<string, StructType>();
@@ -718,7 +741,80 @@ export const compile = (
   const sites = new Map<ts.CallExpression, Site>();
   const gridOf = new Map<ts.Symbol, Site>();
 
+  // What can run. A closure is a kind of its type only if the code that makes
+  // it can run, and a pass is compiled only if it can be dispatched. What
+  // runs is the top level of the module, what it exports, and each function of
+  // the module that something that runs names. So a module of shared closures,
+  // pasted into a program, gives the program the kinds it uses and no others.
+
+  /** The functions declared at the top of the module, not exported: they run when named. */
+  const declaredFns = new Map<ts.Symbol, FnNode>();
+  const exported = (node: ts.Node) =>
+    ts.canHaveModifiers(node) &&
+    !!ts
+      .getModifiers(node)
+      ?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword);
+  for (const statement of source.statements) {
+    if (exported(statement)) {
+      continue;
+    }
+    if (ts.isFunctionDeclaration(statement) && statement.name) {
+      const symbol = checker.getSymbolAtLocation(statement.name);
+      if (symbol) {
+        declaredFns.set(symbol, statement);
+      }
+    }
+    if (ts.isVariableStatement(statement)) {
+      for (const declaration of statement.declarationList.declarations) {
+        const symbol = ts.isIdentifier(declaration.name)
+          ? checker.getSymbolAtLocation(declaration.name)
+          : undefined;
+        if (
+          symbol &&
+          declaration.initializer &&
+          isFn(declaration.initializer)
+        ) {
+          declaredFns.set(symbol, declaration.initializer);
+        }
+      }
+    }
+  }
+  const deferred = new Set<ts.Node>(declaredFns.values());
+  const live = new Set<ts.Node>();
+  const walk = (node: ts.Node): void => {
+    if (deferred.has(node)) {
+      return;
+    }
+    if (
+      ts.isIdentifier(node) &&
+      reads(node) &&
+      !(ts.isFunctionDeclaration(node.parent) && node.parent.name === node)
+    ) {
+      const symbol = resolve(node);
+      const fn = symbol && declaredFns.get(symbol);
+      if (fn && !live.has(fn)) {
+        live.add(fn);
+        ts.forEachChild(fn, walk);
+      }
+    }
+    ts.forEachChild(node, walk);
+  };
+  ts.forEachChild(source, walk);
+
+  /** Whether the code `node` is part of can run. */
+  const runs = (node: ts.Node) => {
+    for (let parent = node.parent; parent; parent = parent.parent) {
+      if (deferred.has(parent)) {
+        return live.has(parent);
+      }
+    }
+    return true;
+  };
+
   const collect = (node: ts.Node) => {
+    if (isFn(node) && deferred.has(node) && !live.has(node)) {
+      return;
+    }
     if (ts.isCallExpression(node) && builtin(node.expression) === "compute") {
       const [size, kernel] = node.arguments;
       if (
@@ -816,6 +912,7 @@ export const compile = (
         fn &&
         !called &&
         !tag &&
+        runs(node) &&
         !ts.isExportSpecifier(parent) &&
         !ts.isTypeQueryNode(parent)
       ) {
@@ -1573,6 +1670,26 @@ export const compile = (
     }
     if (name === "tuple") {
       return tupleLiteral(cx, node);
+    }
+    if (name === "color") {
+      // A string has no place on the GPU: a color known when compiling is
+      // pasted in as the vector it is.
+      const [value] = node.arguments;
+      const text = value && knownString(value);
+      if (text === undefined) {
+        return fail(
+          node,
+          "on the GPU, color() takes a name or hex known when compiling: a literal, or a constant of the module",
+        );
+      }
+      let rgba: ReturnType<typeof color>;
+      try {
+        rgba = color(text as Color);
+      } catch {
+        return fail(node, `not a color: ${text}`);
+      }
+      const parts = [rgba.x, rgba.y, rgba.z, rgba.w].map(number);
+      return { code: `vec4f(${parts.join(", ")})`, type: VEC4 };
     }
     let args = node.arguments.map((arg) => expr(cx, arg));
     const converted = { u32: U32, i32: I32, f32: F32 }[name ?? ""];
@@ -2741,7 +2858,10 @@ export const compile = (
       ? `vec2u(${site.width}u, ${site.height}u)`
       : "vec2u(_values._size)";
 
-    m.decls.set("Ctx", "struct Ctx {\n  p: vec2f,\n  screen: vec2f,\n}");
+    m.decls.set(
+      "Ctx",
+      "struct Ctx {\n  globalInvocationId: vec2f,\n  gridSize: vec2f,\n}",
+    );
     const kernelScope = new Scope(scope);
     const [cell] = site.kernel.parameters;
     if (cell) {
@@ -2800,7 +2920,7 @@ export const compile = (
         "    return;",
         "  }",
         "  let _cell = vec2f(f32(id.x), f32(id.y));",
-        "  let _ctx = Ctx(_cell + 0.5, vec2f(_size));",
+        "  let _ctx = Ctx(_cell, vec2f(_size));",
         ...main.out,
         `  _out[id.y * _size.x + id.x] = ${result.code};`,
         "}",

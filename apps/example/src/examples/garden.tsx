@@ -1,21 +1,3 @@
-import {
-  abs,
-  color,
-  compute,
-  length,
-  max,
-  min,
-  vec2,
-  vec4,
-  type Color,
-  type RenderContext,
-  type Vec2,
-  type Vec3,
-  type Vec4,
-} from "@wcandillon/retine";
-
-import { capsule, circle, fill, fold, lens, next, petal, place, smoothUnion, type Petal } from "./flowers";
-
 // Garden: flowers and leaves, large and overlapping, drawn back to front. A
 // plant is a closure: a function that draws itself in its own frame, made on
 // the CPU with its colors and its proportions. Four functions make four kinds
@@ -26,12 +8,28 @@ import { capsule, circle, fill, fold, lens, next, petal, place, smoothUnion, typ
 // below the picture. A new plant is new data; a new kind of plant is a new
 // shader.
 
+import {
+  abs,
+  color,
+  compute,
+  length,
+  min,
+  vec2,
+  vec4,
+  type RenderContext,
+  type Vec2,
+  type Vec3,
+  type Vec4,
+} from "@wcandillon/retine";
+
+import { capsule, circle, fill, fold, lens, place, ring, scallop, star, type Petal } from "./flowers";
+
 // --- Parameters (edit me) -----------------------------------------------------
 
 /** How fast the plants turn, in radians per second. */
 const SPIN = 0.05;
 
-const GROUND: Color = "#ffc200";
+const GROUND = color("#ffc200");
 
 // --- Plants -------------------------------------------------------------------
 
@@ -41,30 +39,14 @@ const GROUND: Color = "#ffc200";
  */
 type Plant = (dst: Vec3, p: Vec2, px: number) => Vec3;
 
-/** A disc of radius `at`, and a ring of `count` round lobes on its edge. */
-const lobes = (p: Vec2, count: number, turn: number, at: number, radius: number) => {
-  "use gpu";
-  return min(circle(p, vec2(0), at), circle(fold(p, count, turn), vec2(0, at), radius));
-};
-
-/** `rays` thin lenses through the center, each webbed to the next. */
-const webbed = (p: Vec2, rays: number, halfWidth: number, halfLength: number) => {
-  "use gpu";
-  const own = fold(p, rays, 0);
-  return smoothUnion(lens(own, 0, halfWidth, halfLength, 0), lens(next(own, rays), 0, halfWidth, halfLength, 0), 0.1);
-};
-
 /** A ring of petals, darker where two of them overlap, around a heart. */
 const daisy =
   ({ count, shape, body, overlap, heart }: { count: number; shape: Petal; body: Vec4; overlap: Vec4; heart: Vec4 }): Plant =>
   (dst, p, px) => {
     "use gpu";
-    // In a petal's folded frame, the ring is the petal and the next one.
-    const own = fold(p, count, 0);
-    const a = petal(own, shape);
-    const b = petal(next(own, count), shape);
-    let color = fill(dst, min(a, b), px, body.xyz);
-    color = fill(color, max(a, b), px, overlap.xyz);
+    const petals = ring(p, count, 0, shape);
+    let color = fill(dst, petals.union, px, body.xyz);
+    color = fill(color, petals.overlap, px, overlap.xyz);
     color = fill(color, circle(p, vec2(0), 0.24), px, heart.xyz);
     return fill(color, circle(p, vec2(0), 0.09), px, overlap.xyz);
   };
@@ -74,19 +56,19 @@ const rosette =
   ({ count, outer, inner, heart }: { count: number; outer: Vec4; inner: Vec4; heart: Vec4 }): Plant =>
   (dst, p, px) => {
     "use gpu";
-    let color = fill(dst, lobes(p, count, 0, 0.76, 0.24), px, outer.xyz);
-    color = fill(color, lobes(p, count, 0.5, 0.5, 0.17), px, inner.xyz);
+    let color = fill(dst, scallop(p, count, 0, 0.76, 0.24), px, outer.xyz);
+    color = fill(color, scallop(p, count, 0.5, 0.5, 0.17), px, inner.xyz);
     color = fill(color, circle(p, vec2(0), 0.27), px, heart.xyz);
     return fill(color, circle(fold(p, count, 0), vec2(0, 0.17), 0.045), px, outer.xyz);
   };
 
 /** Long rays webbed into a star, a smaller star inside, and a heart. */
-const star =
+const aster =
   ({ rays, body, inner, heart }: { rays: number; body: Vec4; inner: Vec4; heart: Vec4 }): Plant =>
   (dst, p, px) => {
     "use gpu";
-    let color = fill(dst, webbed(p, rays, 0.2, 1), px, body.xyz);
-    color = fill(color, webbed(p, rays, 0.12, 0.6), px, inner.xyz);
+    let color = fill(dst, star(p, rays, 0, { at: 0, halfWidth: 0.2, halfLength: 1, soft: 0, point: 0 }, 0.1), px, body.xyz);
+    color = fill(color, star(p, rays, 0, { at: 0, halfWidth: 0.12, halfLength: 0.6, soft: 0, point: 0 }, 0.1), px, inner.xyz);
     return fill(color, circle(p, vec2(0), 0.16), px, heart.xyz);
   };
 
@@ -116,26 +98,25 @@ interface Planted {
 }
 
 export const render = ({ time, width, height, scale }: RenderContext) => {
-  const c = (hex: Color) => color(hex);
-  const green = leaf({ body: c("#008856"), vein: c("#006b43") });
-  const marigold = rosette({ count: 12, outer: c("#ff6a00"), inner: c("#ff9300"), heart: c("#ffc200") });
-  const peony = rosette({ count: 9, outer: c("#ff68d9"), inner: c("#ff3399"), heart: c("#ffc200") });
+  const green = leaf({ body: color("#008856"), vein: color("#006b43") });
+  const marigold = rosette({ count: 12, outer: color("#ff6a00"), inner: color("#ff9300"), heart: color("#ffc200") });
+  const peony = rosette({ count: 9, outer: color("#ff68d9"), inner: color("#ff3399"), heart: color("#ffc200") });
   const dahlia = daisy({
     count: 8,
     shape: { at: 0.6, halfWidth: 0.3, halfLength: 0.4, soft: 0, point: 0.04 },
-    body: c("#f01f25"),
-    overlap: c("#b40709"),
-    heart: c("#ffc200"),
+    body: color("#f01f25"),
+    overlap: color("#b40709"),
+    heart: color("#ffc200"),
   });
   const cornflower = daisy({
     count: 7,
     shape: { at: 0.58, halfWidth: 0.26, halfLength: 0.42, soft: 0.06, point: 0.06 },
-    body: c("#0a5cff"),
-    overlap: c("#0d4fdc"),
-    heart: c("#72bcfa"),
+    body: color("#0a5cff"),
+    overlap: color("#0d4fdc"),
+    heart: color("#72bcfa"),
   });
-  const lotus = star({ rays: 8, body: c("#3893ff"), inner: c("#72bcfa"), heart: c("#0a5cff") });
-  const sun = star({ rays: 12, body: c("#f01f25"), inner: c("#ff9300"), heart: c("#ffc200") });
+  const lotus = aster({ rays: 8, body: color("#3893ff"), inner: color("#72bcfa"), heart: color("#0a5cff") });
+  const sun = aster({ rays: 12, body: color("#f01f25"), inner: color("#ff9300"), heart: color("#ffc200") });
   // Back to front: the leaves first. Each plant turns slowly, half of them
   // the other way.
   const garden: Planted[] = [
@@ -155,12 +136,11 @@ export const render = ({ time, width, height, scale }: RenderContext) => {
     { at: vec2(660, 840), size: 210, angle: 0.2, plant: cornflower },
     { at: vec2(1910, 560), size: 190, angle: 0.7, plant: peony },
   ].map((planted, i) => ({ ...planted, angle: planted.angle + (i % 2 ? -1 : 1) * SPIN * time }));
-  const ground = color(GROUND);
   return compute([width, height], (pixel) => {
     "use gpu";
     // In units of the scene.
     const p = pixel / scale;
-    let dst = ground.xyz;
+    let dst = GROUND.xyz;
     for (const { at, size, angle, plant } of garden) {
       const q = place(p, at, size, angle);
       // A plant reaches 1 from its center: further, it has nothing to draw.

@@ -5,6 +5,7 @@ description: Your first Rétine program
 
 Rétine is a small language inside TypeScript, compiled ahead of time to JavaScript and WGSL.
 You write a single program, and its execution crosses two boundaries: from the CPU to the GPU, and from one GPU pass to the next.
+Two pieces of syntax tell the compiler about them, one for each question it has to answer: `"use gpu"` says **where** a function runs, and JSX says **when** a call is made.
 
 ## Install
 
@@ -16,95 +17,7 @@ npm install @wcandillon/retine
 
 A program is one file. This one draws a flower:
 
-![A pink flower of eight petals, with a yellow heart, on paper](/images/examples/hello.png)
-
-```tsx
-// hello.tsx
-import {
-  atan2,
-  color,
-  compute,
-  cos,
-  length,
-  max,
-  mix,
-  round,
-  saturate,
-  sin,
-  useCompute,
-  vec2,
-  type Vec2,
-  type Vec4,
-} from "@wcandillon/retine";
-
-// A shape is a function of a position that returns a distance: negative inside.
-// A shade is a function of a position that returns a color.
-type Shape = (p: Vec2) => number;
-type Shade = (p: Vec2) => Vec4;
-
-interface Drawing {
-  shape: Shape;
-  shade: Shade;
-}
-
-// Closures: the props are bound on the CPU, the position on the GPU.
-
-/** `petals` petals around `c`, `r` long, turned by `turn`. A petal is what two discs share. */
-const flower = ({ c, r, petals, turn }: { c: Vec2; r: number; petals: number; turn: number }): Shape => (p) => {
-  "use gpu";
-  // The point, turned onto the nearest petal: y runs along it.
-  const q = (p - c) / r;
-  const slice = (2 * Math.PI) / petals;
-  const a = atan2(q.x, -q.y) - turn;
-  const b = a - slice * round(a / slice);
-  const petal = length(q) * vec2(sin(b), cos(b));
-  return r * max(length(petal - vec2(-0.32, 0.5)) - 0.6, length(petal - vec2(0.32, 0.5)) - 0.6);
-};
-
-const circle = ({ c, r }: { c: Vec2; r: number }): Shape => (p) => {
-  "use gpu";
-  return length(p - c) - r;
-};
-
-/** From `inner` at `c` to `outer` at `r` from it. */
-const radial = ({ c, r, inner, outer }: { c: Vec2; r: number; inner: Vec4; outer: Vec4 }): Shade => (p) => {
-  "use gpu";
-  return mix(inner, outer, saturate(length(p - c) / r));
-};
-
-const solid = ({ color }: { color: Vec4 }): Shade => () => {
-  "use gpu";
-  return color;
-};
-
-// A component: it runs once per pixel, in the pass that renders it.
-const Drawings = ({ drawings, paper }: { drawings: Drawing[]; paper: Vec4 }) => {
-  "use gpu";
-  const { p } = useCompute();
-  let dst = paper;
-  for (const { shape, shade } of drawings) {
-    dst = mix(dst, shade(p), saturate(0.5 - shape(p)));
-  }
-  return dst;
-};
-
-// Called on the CPU. The scene is data.
-export const render = () => {
-  const c = vec2(128, 128);
-  const drawings: Drawing[] = [
-    {
-      shape: flower({ c, r: 110, petals: 8, turn: 0 }),
-      shade: radial({ c, r: 110, inner: color("#ff3399"), outer: color("#ff9ad5") }),
-    },
-    {
-      shape: circle({ c, r: 25 }),
-      shade: solid({ color: color("#ffc200") }),
-    },
-  ];
-  const paper = color("#efeee8");
-  return compute([256, 256], () => <Drawings drawings={drawings} paper={paper} />);
-};
-```
+<Playground program="hello" alt="A pink flower of eight petals, with a yellow heart, on paper" />
 
 It has three parts.
 
@@ -126,7 +39,7 @@ Read `flower(props)(p)` as one function, partially applied at the boundary.
 ### A component
 
 `Drawings` is a function of props, marked `"use gpu"`.
-`useCompute()` gives it the pixel it runs for: `p` is its center ([what it reads](./components.mdx#what-usecompute-reads)).
+`useCompute()` gives it the invocation it runs as: `globalInvocationId` is its pixel, and `p`, the center of that pixel, is `globalInvocationId + 0.5` ([what it reads](./components.mdx#what-usecompute-reads)).
 It starts from the paper, loops over the scene, and calls each closure: the shape says how much of the pixel it covers, the shade which color.
 
 ### A pass
@@ -256,8 +169,9 @@ The [playground](https://wcandillon.github.io/retine/examples/hello-world) has e
 They build on each other, from this flower to a pond in the rain: one feature at a time.
 The tabs under the picture show what the compiler made of it: the WGSL of each pass, and the JavaScript left on the CPU.
 
-From [Flowers](https://wcandillon.github.io/retine/examples/flowers) on, the examples share their shapes, which they import from `./flowers`.
-Rétine has no imports yet: the playground pastes that module into the program before it compiles it, and the `flowers.tsx` tab shows it.
+From [Flowers](https://wcandillon.github.io/retine/examples/flowers) on, an example writes out what it teaches and imports what an earlier one taught: the shapes from `./flowers`, the page of cards from `./cards`, Hello World's drawings from `./drawings`.
+Rétine has no imports yet: the playground pastes those modules into the program before it compiles it.
+Each one has a tab next to the program, where it can be edited too.
 
 The site runs the examples as they were compiled when it was built.
 To edit them, run the playground locally: it compiles each program as you type, in its dev server, since the compiler needs TypeScript's type checker.
@@ -283,8 +197,8 @@ export const render = ({ time, frame, mouse, width, height, scale }: RenderConte
 A scene in units does not change with the size of the picture: the pixel does. A component turns it into units, and the distance back into pixels for a one-pixel edge:
 
 ```tsx
-const { p } = useCompute();
-const q = p / scale;
+const { globalInvocationId } = useCompute();
+const q = (globalInvocationId + 0.5) / scale;
 dst = mix(dst, shade(q), saturate(0.5 - shape(q) * scale));
 ```
 

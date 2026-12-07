@@ -22,8 +22,11 @@ import {
   petal,
   place,
   polygon,
+  ring,
+  scallop,
   smoothSubtract,
   smoothUnion,
+  star,
   TAU,
   type Petal,
 } from "../../example/src/examples/flowers";
@@ -54,30 +57,6 @@ const paint = (dst: Vec4, d: number, px: number, color: Vec4) => {
   return mix(dst, color, coverage(d, px));
 };
 
-/** A ring of `count` petals, turned by `turn` petals: their union, and where two overlap. */
-const ring = (p: Vec2, count: number, turn: number, shape: Petal) => {
-  "use gpu";
-  const own = fold(p, count, turn);
-  const a = petal(own, shape);
-  const b = petal(next(own, count), shape);
-  return vec2(min(a, b), max(a, b));
-};
-
-/** A disc of radius `at`, with a ring of lobes on its edge. */
-const scallop = (
-  p: Vec2,
-  count: number,
-  turn: number,
-  at: number,
-  radius: number,
-) => {
-  "use gpu";
-  return min(
-    circle(p, vec2(0), at),
-    circle(fold(p, count, turn), vec2(0, at), radius),
-  );
-};
-
 /** `p` turned by `angle`. */
 const turned = (p: Vec2, angle: number) => {
   "use gpu";
@@ -95,8 +74,8 @@ const dahlia = (p: Vec2, px: number, slow: number) => {
     soft: 0,
     point: 0.03,
   });
-  dst = paint(dst, outer.x, px, PINK);
-  dst = paint(dst, outer.y, px, MAGENTA);
+  dst = paint(dst, outer.union, px, PINK);
+  dst = paint(dst, outer.overlap, px, MAGENTA);
   const middle = ring(p, 12, 0.5 - 1.5 * slow, {
     at: 0.5,
     halfWidth: 0.18,
@@ -104,8 +83,8 @@ const dahlia = (p: Vec2, px: number, slow: number) => {
     soft: 0,
     point: 0.03,
   });
-  dst = paint(dst, middle.x, px, RED);
-  dst = paint(dst, middle.y, px, CRIMSON);
+  dst = paint(dst, middle.union, px, RED);
+  dst = paint(dst, middle.overlap, px, CRIMSON);
   const inner = ring(p, 12, 2 * slow, {
     at: 0.36,
     halfWidth: 0.13,
@@ -113,10 +92,9 @@ const dahlia = (p: Vec2, px: number, slow: number) => {
     soft: 0.02,
     point: 0,
   });
-  dst = paint(dst, inner.x, px, ORANGE);
+  dst = paint(dst, inner.union, px, ORANGE);
   // The heart: a disc, a star webbed between its rays, and a ring of seeds.
   dst = paint(dst, circle(p, vec2(0), 0.25), px, YELLOW);
-  const rays = fold(p, 12, -slow);
   const ray: Petal = {
     at: 0,
     halfWidth: 0.03,
@@ -124,12 +102,7 @@ const dahlia = (p: Vec2, px: number, slow: number) => {
     soft: 0,
     point: 0,
   };
-  dst = paint(
-    dst,
-    smoothUnion(petal(rays, ray), petal(next(rays, 12), ray), 0.04),
-    px,
-    ORANGE,
-  );
+  dst = paint(dst, star(p, 12, -slow, ray, 0.04), px, ORANGE);
   dst = paint(
     dst,
     circle(fold(p, 12, 0.5 - slow), vec2(0, 0.155), 0.022),
@@ -146,7 +119,7 @@ const blossom = (p: Vec2, px: number, slow: number) => {
   const q = turned(p, (TAU * slow) / 6);
   const own = fold(q, 6, 0);
   let dst = paint(vec4(0), circle(own, vec2(0, 2 / 3), 1 / 3), px, PINK);
-  const star = fold(q, 6, 0.5);
+  const tips = fold(q, 6, 0.5);
   const point: Petal = {
     at: 0,
     halfWidth: 0.12,
@@ -156,7 +129,7 @@ const blossom = (p: Vec2, px: number, slow: number) => {
   };
   dst = paint(
     dst,
-    min(petal(star, point), petal(next(star, 6), point)),
+    min(petal(tips, point), petal(next(tips, 6), point)),
     px,
     MAGENTA,
   );
@@ -190,8 +163,8 @@ const lotus = (p: Vec2, px: number, slow: number) => {
     soft: 0,
     point: 0.08,
   });
-  let dst = paint(vec4(0), outer.x, px, BLUE);
-  dst = paint(dst, outer.y, px, NAVY);
+  let dst = paint(vec4(0), outer.union, px, BLUE);
+  dst = paint(dst, outer.overlap, px, NAVY);
   const inner = ring(p, 8, -slow, {
     at: 0.42,
     halfWidth: 0.19,
@@ -199,7 +172,7 @@ const lotus = (p: Vec2, px: number, slow: number) => {
     soft: 0.05,
     point: 0.03,
   });
-  dst = paint(dst, inner.x, px, AZURE);
+  dst = paint(dst, inner.union, px, AZURE);
   dst = paint(dst, scallop(p, 8, -slow, 0.31, 0.13), px, SKY);
   dst = paint(dst, circle(p, vec2(0), 0.13), px, NAVY);
   // A stamen: a thin stem that swells into the disc at its end.

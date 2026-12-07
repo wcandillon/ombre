@@ -1,3 +1,13 @@
+// Echoes: four flowers made of their own distance. A flower is one shape, a
+// heart and a ring of petals melted together, and the picture is that shape
+// drawn again and again: shrunk band by band towards its heart, and grown band
+// by band into the ground. The echoes travel outward, from the heart to the
+// rim and from the rim into the ground.
+//
+// One pass. The distance to the flower is computed once per pixel: every band
+// is a flat color over that distance, shifted. The flower's shape and its frame
+// come from ./flowers, the cards from ./cards.
+
 import {
   clamp,
   color,
@@ -14,17 +24,8 @@ import {
   type Vec4,
 } from "@wcandillon/retine";
 
-import { blob, cardAt, cardSide, fill, onCard, place, TAU, type Blob } from "./flowers";
-
-// Echoes: four flowers made of their own distance. A flower is one shape, a
-// heart and a ring of petals melted together, and the picture is that shape
-// drawn again and again: shrunk band by band towards its heart, and grown band
-// by band into the ground. The echoes travel outward, from the heart to the
-// rim and from the rim into the ground.
-//
-// One pass. The distance to the flower is computed once per pixel: every band
-// is a flat color over that distance, shifted. The flower's shape, its frame
-// and the cards come from ./flowers.
+import { cardAt, cardSide, onCard } from "./cards";
+import { blob, fill, place, TAU, type Blob } from "./flowers";
 
 // --- Parameters (edit me) -----------------------------------------------------
 

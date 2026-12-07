@@ -60,7 +60,8 @@ const solid = ({ color }: { color: Vec4 }): Shade => () => {
 // scene is in units of a 1080p picture: `scale` turns them into pixels.
 const Drawings = ({ drawings, paper, scale }: { drawings: Drawing[]; paper: Vec4; scale: number }) => {
   "use gpu";
-  const { p } = useCompute();
+  const { globalInvocationId } = useCompute();
+  const p = globalInvocationId + 0.5;
   // The pixel, in units of the scene.
   const q = p / scale;
   let dst = paper;

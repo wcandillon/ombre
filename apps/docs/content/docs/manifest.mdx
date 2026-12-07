@@ -32,8 +32,8 @@ The function given to `compute` is the kernel. The compiler writes it as a WGSL 
 
 ```wgsl
 struct Ctx {
-  p: vec2f,
-  screen: vec2f,
+  globalInvocationId: vec2f,
+  gridSize: vec2f,
 }
 
 fn kernel(_cell: vec2f, _ctx: Ctx) -> Element2 {
@@ -48,14 +48,14 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     return;
   }
   let _cell = vec2f(f32(id.x), f32(id.y));
-  let _ctx = Ctx(_cell + 0.5, vec2f(_size));
+  let _ctx = Ctx(_cell, vec2f(_size));
   _out[id.y * _size.x + id.x] = Element2_render(kernel(_cell, _ctx), _ctx);
 }
 ```
 
 - **One invocation per cell.** Cells are dispatched in groups of 8 by 8. Those past the edge of the grid return at once.
 - **A pass writes one cell: its own.** What the kernel returns is written at the index of the cell, row by row. There is no other way to write.
-- **`_ctx` is what `useCompute()` reads**: the center of the cell, and the size of the grid. It is handed to every function, which is why each of them takes a `_ctx: Ctx`.
+- **`_ctx` is what `useCompute()` reads**: the cell (`global_invocation_id.xy`), and the size of the grid. It is handed to every function, which is why each of them takes a `_ctx: Ctx`.
 - **An element is rendered before it is written.** This kernel returns the element of its tile, so `main` renders it, and writes the color the component returns.
 
 ## What a pass binds

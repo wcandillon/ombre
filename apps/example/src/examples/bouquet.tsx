@@ -1,22 +1,3 @@
-import {
-  color,
-  compute,
-  length,
-  min,
-  max,
-  mix,
-  saturate,
-  useCompute,
-  vec2,
-  type Color,
-  type List,
-  type RenderContext,
-  type Vec2,
-  type Vec4,
-} from "@wcandillon/retine";
-
-import { circle, fold, next, petal, type Petal } from "./flowers";
-
 // Bouquet: forty-eight flowers piled on each other, drawn back to front in
 // flat colors, in two passes. Meadow asked a tile one question about a
 // shape: can it reach me? A shape is a distance, and the distance at the
@@ -29,6 +10,14 @@ import { circle, fold, next, petal, type Petal } from "./flowers";
 // a flat color, and no pixel of theirs evaluates a shape. The picture is the
 // same as drawing all 192 drawings in every pixel. The picture on the right
 // shows what each tile picked.
+//
+// The drawings, and the `Drawings` that draws them, are Meadow's, from
+// ./drawings.
+
+import { color, compute, vec2, type Color, type List, type RenderContext, type Vec2, type Vec4 } from "@wcandillon/retine";
+
+import { disc, Drawings, REACH, solid, TILE, type Drawing, type Shape } from "./drawings";
+import { ring, scallop, type Petal } from "./flowers";
 
 // --- Parameters (edit me) -----------------------------------------------------
 
@@ -36,7 +25,7 @@ const FLOWERS = 48;
 /** How fast the flowers turn, in turns per second. Half of them turn the other way. */
 const SPIN = 0.01;
 
-const PAPER: Color = "#efeee8";
+const PAPER = color("#efeee8");
 /** Each flower: its petals, where two petals overlap, its heart, and its center. */
 const COLORS: [Color, Color, Color, Color][] = [
   ["#ff68d9", "#ff3399", "#ffc200", "#ff6a00"],
@@ -49,50 +38,33 @@ const COLORS: [Color, Color, Color, Color][] = [
 
 // --- Drawings -----------------------------------------------------------------
 
-// A shape returns how far `p` is from its edge, negative inside. The tiles
-// rely on one promise: it never changes faster than `p` moves. A circle, a
-// lens, their unions and intersections, the smooth ones too, a fold, a turn
-// and a scale all keep it.
-type Shape = (p: Vec2) => number;
-
-interface Drawing {
-  shape: Shape;
-  ink: Vec4;
-}
+// The tiles rely on the promise a shape makes (see ./drawings): it never
+// changes faster than `p` moves. Every shape here keeps it. A drawing's shade
+// is a flat color, `solid`.
 
 /** A ring of `count` petals around `c`, `r` long, turned by `turn` petals. */
 const petals = ({ c, r, count, turn, shape }: { c: Vec2; r: number; count: number; turn: number; shape: Petal }): Shape => (p) => {
   "use gpu";
-  // In a petal's folded frame, the ring is the petal and the next one.
-  const own = fold((p - c) / r, count, turn);
-  return r * min(petal(own, shape), petal(next(own, count), shape));
+  return r * ring((p - c) / r, count, turn, shape).union;
 };
 
 /** Where two petals of the same ring overlap: the petal and the next one, intersected. */
 const overlaps = ({ c, r, count, turn, shape }: { c: Vec2; r: number; count: number; turn: number; shape: Petal }): Shape => (p) => {
   "use gpu";
-  const own = fold((p - c) / r, count, turn);
-  return r * max(petal(own, shape), petal(next(own, count), shape));
+  return r * ring((p - c) / r, count, turn, shape).overlap;
 };
 
 /** A disc of radius `at` around `c`, with a ring of `count` lobes on its edge. */
-const scallop = ({ c, count, at, radius }: { c: Vec2; count: number; at: number; radius: number }): Shape => (p) => {
+const frill = ({ c, count, at, radius }: { c: Vec2; count: number; at: number; radius: number }): Shape => (p) => {
   "use gpu";
-  return min(length(p - c) - at, circle(fold(p - c, count, 0.5), vec2(0, at), radius));
-};
-
-const disc = ({ c, r }: { c: Vec2; r: number }): Shape => (p) => {
-  "use gpu";
-  return length(p - c) - r;
+  return scallop(p - c, count, 0.5, at, radius);
 };
 
 // --- Two passes ---------------------------------------------------------------
 
-// A tile is 16 by 16 pixels. The scene is in units of a 1080p picture:
-// `scale` turns them into pixels.
-const TILE = 16;
-/** From the center of a tile to its corners, and half a pixel more for the edge, in pixels. */
-const REACH = TILE * 0.7072 + 0.5;
+// A tile is 16 by 16 pixels, and REACH pixels from its center to its corners
+// and the edge. The scene is in units of a 1080p picture: `scale` turns them
+// into pixels.
 
 /** A tile that a drawing covers, with nothing in front of it but drawings that miss the tile. */
 const Flat = ({ ink }: { ink: Vec4 }) => {
@@ -100,31 +72,20 @@ const Flat = ({ ink }: { ink: Vec4 }) => {
   return ink;
 };
 
-/** Meadow's `Drawings`, starting from the color of the drawing that covers the tile. */
-const Drawings = ({ drawings, ground, scale }: { drawings: Drawing[]; ground: Vec4; scale: number }) => {
-  "use gpu";
-  const { p } = useCompute();
-  const q = p / scale;
-  let dst = ground;
-  for (const { shape, ink } of drawings) {
-    dst = mix(dst, ink, saturate(0.5 - shape(q) * scale));
-  }
-  return dst;
-};
-
 // Runs once per tile. Within the tile, a shape is no farther than REACH from
 // its distance at the center: below -REACH, it covers every pixel; above
 // REACH, it misses them all.
-const Tile = ({ tile, drawings, paper, scale }: { tile: Vec2; drawings: Drawing[]; paper: Vec4; scale: number }) => {
+const Tile = ({ tile, drawings, scale }: { tile: Vec2; drawings: Drawing[]; scale: number }) => {
   "use gpu";
   const center = ((tile + 0.5) * TILE) / scale;
-  // The frontmost drawing that covers the tile: the tile starts from its color.
-  let ground = paper;
+  // The frontmost drawing that covers the tile: the tile starts from its
+  // color, which a solid shade gives anywhere.
+  let ground = PAPER;
   let first = 0;
   for (let i = 0; i < drawings.length; i++) {
-    const { shape, ink } = drawings[i];
+    const { shape, shade } = drawings[i];
     if (shape(center) * scale < -REACH) {
-      ground = ink;
+      ground = shade(center);
       first = i + 1;
     }
   }
@@ -175,16 +136,15 @@ export const render = ({ time, width, height, scale }: RenderContext) => {
     const turn = SPIN * count * spin * time;
     const [ink, deep, middle, center] = colors.map(color);
     return [
-      { shape: petals({ c, r, count, turn, shape }), ink },
-      { shape: overlaps({ c, r, count, turn, shape }), ink: deep },
-      { shape: scallop({ c, count: lobes, at: 0.75 * heart * r, radius: 0.25 * heart * r }), ink: middle },
-      { shape: disc({ c, r: 0.08 * r }), ink: center },
+      { shape: petals({ c, r, count, turn, shape }), shade: solid({ color: ink }) },
+      { shape: overlaps({ c, r, count, turn, shape }), shade: solid({ color: deep }) },
+      { shape: frill({ c, count: lobes, at: 0.75 * heart * r, radius: 0.25 * heart * r }), shade: solid({ color: middle }) },
+      { shape: disc({ c, r: 0.08 * r }), shade: solid({ color: center }) },
     ];
   });
-  const paper = color(PAPER);
   // Pass one, per tile: what covers it, and which edges in front of that.
   const tiles = compute([Math.ceil(width / TILE), Math.ceil(height / TILE)], (tile) => (
-    <Tile tile={tile} drawings={drawings} paper={paper} scale={scale} />
+    <Tile tile={tile} drawings={drawings} scale={scale} />
   ));
   // Pass two, per pixel: draw what its tile kept.
   const image = compute([width, height], (p) => {

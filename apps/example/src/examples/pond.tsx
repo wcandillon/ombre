@@ -1,3 +1,14 @@
+// Pond: water lilies on a pond in the rain. The water is a grid of heights
+// that stays on the GPU from one frame to the next: each frame runs three
+// steps of the wave equation, a pass each, every one reading the grid the last
+// one wrote. Press on the water to make ripples.
+//
+// The picture is a fourth pass. The water is drawn in flat tones, like a
+// print: calm water, the troughs of the ripples a shade darker, their crests a
+// shade lighter, and a line of foam along the highest ones. Small waves stay
+// under the tones, and the pond is calm between drops. The lilies bob on its
+// slope.
+
 import {
   abs,
   color,
@@ -11,26 +22,13 @@ import {
   mix,
   vec2,
   vec4,
-  type Color,
   type Grid,
   type RenderContext,
   type Vec2,
   type Vec3,
-  type Vec4,
 } from "@wcandillon/retine";
 
 import { circle, fill, fold, next, petal, place, type Petal } from "./flowers";
-
-// Pond: water lilies on a pond in the rain. The water is a grid of heights
-// that stays on the GPU from one frame to the next: each frame runs three
-// steps of the wave equation, a pass each, every one reading the grid the last
-// one wrote. Press on the water to make ripples.
-//
-// The picture is a fourth pass. The water is drawn in flat tones, like a
-// print: calm water, the troughs of the ripples a shade darker, their crests a
-// shade lighter, and a line of foam along the highest ones. Small waves stay
-// under the tones, and the pond is calm between drops. The lilies bob on its
-// slope.
 
 // --- Parameters (edit me) -----------------------------------------------------
 
@@ -55,15 +53,15 @@ const LINE = 2.5;
 /** How far the slope of the water moves a lily, in units of the scene. */
 const BOB = 60;
 
-const WATER: Color = "#1f7fb4";
-const DEEP: Color = "#16628f";
-const CREST_COLOR: Color = "#4fb3dc";
-const FOAM_COLOR: Color = "#d9f4ff";
-const PAD: Color = "#1fa35b";
-const VEIN: Color = "#13804a";
-const PETAL: Color = "#fffaf2";
-const BLUSH: Color = "#ff9ad5";
-const HEART: Color = "#ffc200";
+const WATER = color("#1f7fb4");
+const DEEP = color("#16628f");
+const CREST_COLOR = color("#4fb3dc");
+const FOAM_COLOR = color("#d9f4ff");
+const PAD = color("#1fa35b");
+const VEIN = color("#13804a");
+const PETAL = color("#fffaf2");
+const BLUSH = color("#ff9ad5");
+const HEART = color("#ffc200");
 
 // --- The water ----------------------------------------------------------------
 
@@ -110,18 +108,6 @@ interface Lily {
   petals: number;
 }
 
-interface Colors {
-  water: Vec4;
-  deep: Vec4;
-  crest: Vec4;
-  foam: Vec4;
-  pad: Vec4;
-  vein: Vec4;
-  petal: Vec4;
-  blush: Vec4;
-  heart: Vec4;
-}
-
 /** A pad: a disc with a notch cut in it, along x. */
 const pad = (p: Vec2) => {
   "use gpu";
@@ -130,11 +116,11 @@ const pad = (p: Vec2) => {
 };
 
 /** A water lily over `dst`, at `p` in its frame: its shadow on the water, its pad, its flower. */
-const lily = (dst: Vec3, p: Vec2, px: number, petals: number, c: Colors) => {
+const lily = (dst: Vec3, p: Vec2, px: number, petals: number) => {
   "use gpu";
-  let color = fill(dst, pad(p - vec2(0.08, 0.12)), px, mix(dst, c.deep.xyz, 0.5));
-  color = fill(color, pad(p), px, c.pad.xyz);
-  color = fill(color, max(pad(p) + 0.08, -(pad(p) + 0.14)), px, c.vein.xyz);
+  let color = fill(dst, pad(p - vec2(0.08, 0.12)), px, mix(dst, DEEP.xyz, 0.5));
+  color = fill(color, pad(p), px, PAD.xyz);
+  color = fill(color, max(pad(p) + 0.08, -(pad(p) + 0.14)), px, VEIN.xyz);
   if (petals === 0) {
     return color;
   }
@@ -143,16 +129,16 @@ const lily = (dst: Vec3, p: Vec2, px: number, petals: number, c: Colors) => {
   const own = fold(p, petals, 0);
   const a = petal(own, shape);
   const b = petal(next(own, petals), shape);
-  color = fill(color, a, px, c.petal.xyz);
-  color = fill(color, b, px, c.petal.xyz);
-  color = fill(color, max(a, b), px, c.blush.xyz);
+  color = fill(color, a, px, PETAL.xyz);
+  color = fill(color, b, px, PETAL.xyz);
+  color = fill(color, max(a, b), px, BLUSH.xyz);
   const inner = fold(p, petals, 0.5);
-  color = fill(color, petal(inner, { at: 0.24, halfWidth: 0.12, halfLength: 0.24, soft: 0.02, point: 0 }), px, c.blush.xyz);
-  return fill(color, circle(p, vec2(0), 0.1), px, c.heart.xyz);
+  color = fill(color, petal(inner, { at: 0.24, halfWidth: 0.12, halfLength: 0.24, soft: 0.02, point: 0 }), px, BLUSH.xyz);
+  return fill(color, circle(p, vec2(0), 0.1), px, HEART.xyz);
 };
 
 /** The picture: the water in flat tones, and the lilies on it. */
-const show = (state: Grid<Vec2>, lilies: Lily[], c: Colors, width: number, height: number, scale: number) =>
+const show = (state: Grid<Vec2>, lilies: Lily[], width: number, height: number, scale: number) =>
   compute([width, height], (pixel) => {
     "use gpu";
     // In units of the scene, and in cells.
@@ -167,9 +153,9 @@ const show = (state: Grid<Vec2>, lilies: Lily[], c: Colors, width: number, heigh
     // over one, and foam a line along a height. Their distances are in
     // pixels: across an edge, the height changes by `perPixel` a pixel.
     const perPixel = max((0.5 * length(slope)) / (CELL * scale), 1e-4);
-    let dst = fill(c.water.xyz, (h - TROUGH) / perPixel, 1, c.deep.xyz);
-    dst = fill(dst, (CREST - h) / perPixel, 1, c.crest.xyz);
-    dst = fill(dst, abs(h - FOAM) / perPixel - LINE * scale, 1, c.foam.xyz);
+    let dst = fill(WATER.xyz, (h - TROUGH) / perPixel, 1, DEEP.xyz);
+    dst = fill(dst, (CREST - h) / perPixel, 1, CREST_COLOR.xyz);
+    dst = fill(dst, abs(h - FOAM) / perPixel - LINE * scale, 1, FOAM_COLOR.xyz);
     for (const { at: center, size, angle, petals } of lilies) {
       if (length(p - center) < 1.3 * size) {
         // A lily rides the slope of the water under its center.
@@ -178,7 +164,7 @@ const show = (state: Grid<Vec2>, lilies: Lily[], c: Colors, width: number, heigh
           state.at(under + vec2(2, 0)).x - state.at(under - vec2(2, 0)).x,
           state.at(under + vec2(0, 2)).x - state.at(under - vec2(0, 2)).x,
         );
-        dst = lily(dst, place(p, center + BOB * tilt, size, angle), size * scale, petals, c);
+        dst = lily(dst, place(p, center + BOB * tilt, size, angle), size * scale, petals);
       }
     }
     return vec4(dst, 1);
@@ -224,16 +210,5 @@ export const render = ({ time, mouse, width, height, scale }: RenderContext) => 
     at: vec2(lily.at.x + 30 * Math.sin(0.2 * time + i), lily.at.y + 20 * Math.cos(0.15 * time + 2 * i)),
     angle: lily.angle + 0.04 * Math.sin(0.3 * time + i),
   }));
-  const colors: Colors = {
-    water: color(WATER),
-    deep: color(DEEP),
-    crest: color(CREST_COLOR),
-    foam: color(FOAM_COLOR),
-    pad: color(PAD),
-    vein: color(VEIN),
-    petal: color(PETAL),
-    blush: color(BLUSH),
-    heart: color(HEART),
-  };
-  return show(water, lilies, colors, width, height, scale);
+  return show(water, lilies, width, height, scale);
 };

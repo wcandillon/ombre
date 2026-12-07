@@ -1,10 +1,22 @@
+// Focus: a meadow, seen from the grass, through a lens. Far flowers
+// are small, up by the horizon; near ones are large, at the bottom. Press to
+// focus where you point; otherwise the focus sweeps through the meadow.
+//
+// Three passes, and a closure in each. The first runs once per tile, and
+// keeps the drawings that reach it. The second runs once per pixel, and draws
+// them: a color, and its depth. The third runs once per pixel too, and
+// blurs the picture of the second, by a Gaussian as wide as the lens says for
+// each depth. The lens is a closure: its focus and its aperture are bound on
+// the CPU, every frame, and it is called on the GPU, in the third pass.
+//
+// The drawings, and the question a tile asks them, come from ./drawings.
+
 import {
   abs,
   color,
   compute,
   cos,
   exp,
-  length,
   max,
   min,
   mix,
@@ -21,18 +33,8 @@ import {
   type Vec4,
 } from "@wcandillon/retine";
 
+import { disc, radial, solid, TILE, touches, type Drawing, type Shape } from "./drawings";
 import { fold, lens } from "./flowers";
-
-// Focus: Meadow's flowers, seen from the grass, through a lens. Far flowers
-// are small, up by the horizon; near ones are large, at the bottom. Press to
-// focus where you point; otherwise the focus sweeps through the meadow.
-//
-// Three passes, and a closure in each. The first runs once per tile, and
-// keeps the drawings that reach it. The second runs once per pixel, and draws
-// them: a color, and its depth. The third runs once per pixel too, and
-// blurs the picture of the second, by a Gaussian as wide as the lens says for
-// each depth. The lens is a closure: its focus and its aperture are bound on
-// the CPU, every frame, and it is called on the GPU, in the third pass.
 
 // --- Parameters (edit me) -----------------------------------------------------
 
@@ -40,8 +42,8 @@ const FLOWERS = 120;
 /** How blurred the nearest flowers are when the lens focuses on the horizon: a standard deviation, in units of the scene. */
 const APERTURE = 16;
 
-const SKY: Color = "#72bcfa";
-const GRASS: Color = "#008856";
+const SKY = color("#72bcfa");
+const GRASS = color("#008856");
 /** Each flower: its petals, from the heart out, and its heart. */
 const COLORS: [Color, Color, Color][] = [
   ["#ff3399", "#ff9ad5", "#ffc200"],
@@ -68,13 +70,8 @@ const depthAt = (y: number) => {
 
 // --- Drawings -----------------------------------------------------------------
 
-type Shape = (p: Vec2) => number;
-type Shade = (p: Vec2) => Vec4;
-
-interface Drawing {
-  shape: Shape;
-  shade: Shade;
-  /** How near it is: 0 at the horizon, 1 at the bottom of the picture. */
+/** A drawing, and how near it is: 0 at the horizon, 1 at the bottom of the picture. */
+interface Seen extends Drawing {
   near: number;
 }
 
@@ -82,22 +79,6 @@ interface Drawing {
 const flower = ({ c, r, petals, turn }: { c: Vec2; r: number; petals: number; turn: number }): Shape => (p) => {
   "use gpu";
   return r * lens(fold((p - c) / r, petals, turn), 0.5, 0.28, 0.5, 0);
-};
-
-const disc = ({ c, r }: { c: Vec2; r: number }): Shape => (p) => {
-  "use gpu";
-  return length(p - c) - r;
-};
-
-/** From `inner` at `c` to `outer` at `r` from it. */
-const radial = ({ c, r, inner, outer }: { c: Vec2; r: number; inner: Vec4; outer: Vec4 }): Shade => (p) => {
-  "use gpu";
-  return mix(inner, outer, saturate(length(p - c) / r));
-};
-
-const solid = ({ color }: { color: Vec4 }): Shade => () => {
-  "use gpu";
-  return color;
 };
 
 // --- The lens -----------------------------------------------------------------
@@ -111,61 +92,45 @@ const camera = ({ at, aperture }: { at: number; aperture: number }): Focus => (d
   return aperture * abs(depth - at);
 };
 
-// --- Passes one and two: Meadow's ------------------------------------------------
+// --- Passes one and two: Meadow's, with a depth -------------------------------
 
-// A tile is 16 by 16 pixels. The scene is in units of a 1080p picture:
-// `scale` turns them into pixels.
-const TILE = 16;
+// Pass two, per pixel: a color, and in its last component, a depth. The scene
+// is in units of a 1080p picture: `scale` turns them into pixels.
 
-/** Can this shape reach this tile? Its distance at the center of the tile says so. */
-const touches = (shape: Shape, tile: Vec2, scale: number) => {
+/** The sky above the horizon, the grass below, and how near they are. */
+const land = (q: Vec2) => {
   "use gpu";
-  return shape(((tile + 0.5) * TILE) / scale) * scale < TILE * 0.7072 + 0.5;
+  return vec4(q.y < HORIZON ? SKY.xyz : GRASS.xyz, depthAt(q.y));
 };
 
-// Pass two, per pixel: a color, and in its last component, a depth.
-interface Land {
-  sky: Vec4;
-  grass: Vec4;
-  scale: number;
-}
-
-/** The sky above the horizon, the grass below. */
-const land = (q: Vec2, sky: Vec4, grass: Vec4) => {
+const Land = ({ scale }: { scale: number }) => {
   "use gpu";
-  return q.y < HORIZON ? sky.xyz : grass.xyz;
+  const { globalInvocationId } = useCompute();
+  const p = globalInvocationId + 0.5;
+  return land(p / scale);
 };
 
-const Grass = ({ sky, grass, scale }: Land) => {
+const Sharp = ({ drawings, scale }: { drawings: Seen[]; scale: number }) => {
   "use gpu";
-  const { p } = useCompute();
+  const { globalInvocationId } = useCompute();
+  const p = globalInvocationId + 0.5;
   const q = p / scale;
-  return vec4(land(q, sky, grass), depthAt(q.y));
-};
-
-const Drawings = ({ drawings, sky, grass, scale }: Land & { drawings: Drawing[] }) => {
-  "use gpu";
-  const { p } = useCompute();
-  const q = p / scale;
-  let dst = land(q, sky, grass);
-  let depth = depthAt(q.y);
+  let dst = land(q);
   // From the farthest to the nearest: what covers a pixel last is in front.
   for (const { shape, shade, near } of drawings) {
-    const k = saturate(0.5 - shape(q) * scale);
-    dst = mix(dst, shade(q).xyz, k);
-    depth = mix(depth, near, k);
+    dst = mix(dst, vec4(shade(q).xyz, near), saturate(0.5 - shape(q) * scale));
   }
-  return vec4(dst, depth);
+  return dst;
 };
 
 // Pass one, per tile: which drawings can reach it?
-const Tile = ({ tile, drawings, sky, grass, scale }: Land & { tile: Vec2; drawings: Drawing[] }) => {
+const Tile = ({ tile, drawings, scale }: { tile: Vec2; drawings: Seen[]; scale: number }) => {
   "use gpu";
-  const tiled: List<Drawing, 32> = drawings.filter(({ shape }) => touches(shape, tile, scale));
+  const tiled: List<Seen, 32> = drawings.filter(({ shape }) => touches(shape, tile, scale));
   if (tiled.length === 0) {
-    return <Grass sky={sky} grass={grass} scale={scale} />;
+    return <Land scale={scale} />;
   }
-  return <Drawings drawings={tiled} sky={sky} grass={grass} scale={scale} />;
+  return <Sharp drawings={tiled} scale={scale} />;
 };
 
 // --- Pass three: through the lens ---------------------------------------------
@@ -207,12 +172,10 @@ export const render = ({ time, mouse, width, height, scale }: RenderContext) => 
     const [inner, outer, heart] = COLORS[i % COLORS.length].map(color);
     return { near, c, r, turn, petals: 5 + (i % 4), inner, outer, heart };
   }).sort((a, b) => a.near - b.near);
-  const drawings: Drawing[] = flowers.flatMap(({ near, c, r, turn, petals, inner, outer, heart }) => [
+  const drawings: Seen[] = flowers.flatMap(({ near, c, r, turn, petals, inner, outer, heart }) => [
     { shape: flower({ c, r, petals, turn }), shade: radial({ c, r, inner, outer }), near },
     { shape: disc({ c, r: 0.22 * r }), shade: solid({ color: heart }), near },
   ]);
-  const sky = color(SKY);
-  const grass = color(GRASS);
 
   // Where the lens focuses: where you press, or sweeping back and forth
   // through the meadow.
@@ -226,7 +189,7 @@ export const render = ({ time, mouse, width, height, scale }: RenderContext) => 
 
   // Pass one, per tile: which drawings can reach it?
   const tiles = compute([Math.ceil(width / TILE), Math.ceil(height / TILE)], (tile) => (
-    <Tile tile={tile} drawings={drawings} sky={sky} grass={grass} scale={scale} />
+    <Tile tile={tile} drawings={drawings} scale={scale} />
   ));
   // Pass two, per pixel: draw what its tile kept, every flower sharp.
   const sharp = compute([width, height], (p) => {

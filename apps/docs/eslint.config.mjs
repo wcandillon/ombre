@@ -7,6 +7,8 @@ export default [
       ".next/**",
       ".source/**",
       "generated/**",
+      // Written as the documentation shows it, as the playground's programs are.
+      "programs/hello.tsx",
       "out/**",
       "next-env.d.ts",
       "*.config.js",

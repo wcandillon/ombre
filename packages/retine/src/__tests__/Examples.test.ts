@@ -17,6 +17,12 @@ const EXAMPLES: [id: string, frames: number][] = [
   ["focus", 1],
   ["paper-flowers", 1],
   ["pond", 120],
+  // Forked from compute.toys.
+  ["infinite-pong", 120],
+  ["black-hole", 30],
+  ["spaced", 1],
+  ["holofoil-dice", 1],
+  ["voxel-flow", 30],
 ];
 
 test.each(EXAMPLES)("%s", async (id, frames) => {

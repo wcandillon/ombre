@@ -13,21 +13,17 @@ import {
   round,
   saturate,
   sin,
-  step,
   tan,
   vec2,
-  vec4,
   type Vec2,
   type Vec3,
 } from "@wcandillon/retine";
 
 // What the flower examples share: distances to a few shapes, the operators
-// that combine them, the frames flowers are drawn in, and the page of four
-// cards. Every flower is made of these. Rétine has no imports yet: the
-// playground pastes this module into a program that imports it.
-//
-// Only plain functions here. A closure made here would be one more kind of
-// its type in every program.
+// that combine them, the frames flowers are drawn in, and the rings a flower
+// is made of. Every flower is made of these. Rétine has no imports yet: the
+// playground pastes this module into a program that imports it, and the
+// compiler keeps what the program uses.
 
 export const TAU = 2 * Math.PI;
 
@@ -180,6 +176,40 @@ export const petal = (p: Vec2, { at, halfWidth, halfLength, soft, point }: Petal
   return smoothUnion(body, tip, 0.5 * halfWidth);
 };
 
+// --- Rings --------------------------------------------------------------------
+
+/**
+ * A ring of `count` petals, turned by `turn` petals, and where they overlap.
+ * A petal only meets its two neighbors, so in its folded frame the ring is
+ * the petal and the next one united, and the overlap is the same two
+ * intersected.
+ */
+export interface Ring {
+  union: number;
+  overlap: number;
+}
+
+export const ring = (p: Vec2, count: number, turn: number, shape: Petal): Ring => {
+  "use gpu";
+  const own = fold(p, count, turn);
+  const a = petal(own, shape);
+  const b = petal(next(own, count), shape);
+  return { union: min(a, b), overlap: max(a, b) };
+};
+
+/** A scalloped disc: a disc of radius `at`, and a ring of `count` lobes on its edge. */
+export const scallop = (p: Vec2, count: number, turn: number, at: number, radius: number) => {
+  "use gpu";
+  return min(circle(p, vec2(0), at), circle(fold(p, count, turn), vec2(0, at), radius));
+};
+
+/** A star: `rays` thin lenses through the center, each webbed to the next over `web`. */
+export const star = (p: Vec2, rays: number, turn: number, ray: Petal, web: number) => {
+  "use gpu";
+  const own = fold(p, rays, turn);
+  return smoothUnion(petal(own, ray), petal(next(own, rays), ray), web);
+};
+
 // --- Melting ------------------------------------------------------------------
 
 /**
@@ -237,41 +267,4 @@ export const blob = (p: Vec2, b: Blob) => {
   meltAdd(melt, lens(next(own, b.count), b.at, b.halfWidth, b.halfLength, b.soft), b.melt);
   meltAdd(melt, lens(next(vec2(-own.x, own.y), b.count), b.at, b.halfWidth, b.halfLength, b.soft), b.melt);
   return meltEnd(melt, b.melt);
-};
-
-// --- The page: four cards, a flower on each -----------------------------------
-
-// In units of the scene, a picture 1080 high.
-const MARGIN = 40;
-const GAP = 27;
-const CORNER = 24;
-
-/** The side of a card, in units of the scene: four of them make a square. Runs on the CPU. */
-export const cardSide = (width: number, height: number, scale: number) =>
-  0.5 * (Math.min(width, height) / scale - 2 * MARGIN - GAP);
-
-export interface Card {
-  /** 0 and 1 on top, 2 and 3 below. */
-  index: number;
-  center: Vec2;
-  /** 1 for the cards on a diagonal, -1 for the two others: they turn opposite ways. */
-  spin: number;
-}
-
-/** The card under `p`, in units of the scene, of a 2 × 2 grid around `middle`. */
-export const cardAt = (p: Vec2, middle: Vec2, side: number): Card => {
-  "use gpu";
-  const cell = step(middle, p);
-  return {
-    index: cell.x + 2 * cell.y,
-    center: middle + (cell - 0.5) * (side + GAP),
-    spin: 1 - 2 * abs(cell.x - cell.y),
-  };
-};
-
-/** A card on the page: a rounded square, with the picture `bed` as its color. */
-export const onCard = (page: Vec3, bed: Vec3, p: Vec2, card: Card, side: number, scale: number) => {
-  "use gpu";
-  const d = roundedRect(p - card.center, vec2(0.5 * side), CORNER);
-  return vec4(mix(page, bed, coverage(d, scale)), 1);
 };

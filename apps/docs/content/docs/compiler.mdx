@@ -6,6 +6,8 @@ description: How programs are compiled when your app is built, and what the comp
 The compiler reads a module with TypeScript's type checker and splits it in two: JavaScript for the CPU, and one WGSL module per pass for the GPU.
 In the [playground](https://wcandillon.github.io/retine/examples/hello-world), each example shows both halves next to its program.
 
+<ProgramPasses />
+
 It runs ahead of time, in Node, when your app is built.
 What it outputs is static, and needs neither Node nor TypeScript: nothing is compiled while the app runs.
 So a shader cannot be recompiled at runtime. If you need that, [let us know](https://github.com/wcandillon/retine/issues).
@@ -47,7 +49,7 @@ The plugin watches them: when one changes, the layouts may change too, and the p
 A module goes through four steps.
 
 1. **Type check.** The program is checked by [tsover](https://tsover.swmansion.com/), a TypeScript with operator overloading, so `p - c` is a `Vec2`. A type error stops the compilation, with TypeScript's own message.
-2. **Collect.** One walk over the module finds the calls to `compute` (each one is a pass), the `"use gpu"` functions at the top of the module (functions and components), and the `"use gpu"` functions inside a CPU function (closures). What a closure or a kernel uses from the function around it is captured. Constants of the module are not: they are pasted into the shader.
+2. **Collect.** One walk over the module finds the calls to `compute` (each one is a pass), the `"use gpu"` functions at the top of the module (functions and components), and the `"use gpu"` functions inside a CPU function (closures). What a closure or a kernel uses from the function around it is captured. Constants of the module are not: they are pasted into the shader. Code that cannot run is skipped: a closure is a kind of its type, and a call to `compute` a pass, only if the top level of the module, its exports, or a function they name can reach it.
 3. **Write the WGSL of each pass.** Starting from the kernel, the compiler writes what the kernel can reach, and nothing else. A function is compiled the first time it is called, once per set of argument types.
 4. **Write the JavaScript.** The module is emitted as TypeScript would emit it, except that every closure becomes the record of what it captured, every GPU function a placeholder, and every `compute` the number of its pass:
 

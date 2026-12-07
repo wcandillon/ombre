@@ -1,15 +1,24 @@
+// Paper flowers: the flowers of the other examples, cut out of paper and
+// standing in a field, in 3D. The sun casts their shadows: on the field, and
+// on each other. The flowers, the light and the camera are in ./paper.
+//
+// The picture is ray marched, in two passes. The first runs once per tile of
+// 8 by 8 pixels: it keeps the flowers a cone around the tile's rays can
+// reach, and marches the cone until one of them could be hit. It returns an
+// element: the sky, the field, or a march that starts where the cone
+// stopped. The second runs once per pixel, and renders it. See the tiles on
+// the right.
+
 import {
-  abs,
-  clamp,
   color,
   compute,
+  cross,
   dot,
   length,
   max,
   min,
   mix,
   normalize,
-  smoothstep,
   useCompute,
   vec2,
   vec3,
@@ -19,244 +28,38 @@ import {
   type RenderContext,
   type Vec2,
   type Vec3,
-  type Vec4,
 } from "@wcandillon/retine";
 
-import { fold, petal } from "./flowers";
-
-// Paper flowers: the flowers of the other examples, cut out of paper and
-// standing in a field, in 3D. A flower is three layers of paper: its outer
-// petals, its inner petals, and its heart, each a 2D flower given a little
-// thickness. The sun casts their shadows: on the field, and on each other.
-// Everything stays flat: a surface is its color in the sun, or that color
-// tinted by the shadow.
-//
-// The picture is ray marched, in two passes. The first runs once per tile of
-// 8 by 8 pixels: it keeps the flowers a cone around the tile's rays can
-// reach, and marches the cone until one of them could be hit. It returns an
-// element: the sky, the field, or a march that starts where the cone
-// stopped. The second runs once per pixel, and renders it. See the tiles on
-// the right.
+import {
+  colorAt,
+  FAR,
+  flowersAt,
+  FOCAL,
+  HARD,
+  HEAD,
+  LIGHT,
+  lit,
+  lookAt,
+  normalAt,
+  rayThrough,
+  TURNED,
+  type Camera,
+  type Flower,
+} from "./paper";
 
 // --- Parameters (edit me) -----------------------------------------------------
 
-const SKY: Color = "#cfe3f3";
-const FIELD: Color = "#efeee8";
-const STEM: Color = "#008856";
-/** The ink of shadows: a color in a shadow goes INK of the way towards it. */
-const SHADOW: Color = "#2b1f73";
-const INK = 0.32;
-/** A petal turned from the sun more than this, but not away from it, takes half the ink. */
-const TURNED = 0.72;
-
-/** Towards the sun: from the left, above, a little in front. */
-const LIGHT = vec3(-0.5872, 0.6524, 0.4789);
-/** How sharp shadows are: their edge is about the distance to what casts them, over this. */
-const HARD = 48;
-
-// --- The flowers ----------------------------------------------------------------
-
-interface Flower {
-  /** The center of its head, and its frame: across it, up it, and out of it. */
-  c: Vec3;
-  u: Vec3;
-  v: Vec3;
-  n: Vec3;
-  /** Its radius, in units of the scene. */
-  size: number;
-  /** How many petals in each ring, and how far the rings have turned. */
-  count: number;
-  turn: number;
-  /** Its colors: stem, outer petals, inner petals, heart. */
-  stem: Vec4;
-  outer: Vec4;
-  inner: Vec4;
-  heart: Vec4;
-}
-
-/** How thick the paper is, and how far a layer stands in front of the one behind: in radii of the flower. */
-const PAPER = 0.018;
-const LIFT = 0.07;
-/**
- * How a petal is shaped: CUP raises it towards its tip, and CREASE folds it
- * along its middle, so that its two halves catch the sun differently.
- */
-const CUP = 0.3;
-const CREASE = 0.45;
-/** How much folding stretches distances: they are divided by it. */
-const STRETCH = 1.2;
-
-/** A 2D shape, of distance `d`, made a slab of paper `half` thick on each side of z = 0. */
-const slab = (d: number, z: number, half: number) => {
-  "use gpu";
-  const w = vec2(d, abs(z) - half);
-  return min(max(w.x, w.y), 0) + length(max(w, vec2(0)));
-};
-
-/** The distances from `p` to a flower's three layers: its outer petals, its inner petals, its heart. */
-const layers = (f: Flower, p: Vec3) => {
-  "use gpu";
-  const o = p - f.c;
-  // In the flower's frame, where its radius is 1.
-  const q = vec3(dot(o, f.u), dot(o, f.v), dot(o, f.n)) / f.size;
-  const a = fold(q.xy, f.count, f.turn);
-  const b = fold(q.xy, f.count, f.turn + 0.5);
-  const outer = petal(a, {
-    at: 0.52,
-    halfWidth: 0.22,
-    halfLength: 0.46,
-    soft: 0,
-    point: 0.06,
-  });
-  const inner = petal(b, {
-    at: 0.36,
-    halfWidth: 0.17,
-    halfLength: 0.3,
-    soft: 0.04,
-    point: 0,
-  });
-  // Folded: a petal rises towards its tip, and from its middle to its edges.
-  return (
-    vec3(
-      slab(outer, q.z - CUP * a.y - CREASE * a.x, PAPER) / STRETCH,
-      slab(inner, q.z - LIFT - CUP * b.y - CREASE * b.x, PAPER) / STRETCH,
-      slab(length(q.xy) - 0.17, q.z - 2 * LIFT - 0.06, 1.6 * PAPER),
-    ) * f.size
-  );
-};
-
-/** The distance from `p` to a flower's stem: from the ground to the back of its head. */
-const stemOf = (f: Flower, p: Vec3) => {
-  "use gpu";
-  const a = vec3(f.c.x, 0, f.c.z);
-  const b = f.c - f.n * (0.05 * f.size);
-  const pa = p - a;
-  const ba = b - a;
-  const h = clamp(dot(pa, ba) / dot(ba, ba), 0, 1);
-  return length(pa - ba * h) - 0.035 * f.size;
-};
-
-/**
- * The distance from `p` to the nearest flower. A head is only measured when
- * the sphere around it is nearer than what was found so far.
- */
-const flowersAt = (flowers: Flower[], p: Vec3) => {
-  "use gpu";
-  let d = 1e9;
-  for (const f of flowers) {
-    d = min(d, stemOf(f, p));
-    if (length(p - f.c) - 1.25 * f.size < d) {
-      const l = layers(f, p);
-      d = min(d, min(l.x, min(l.y, l.z)));
-    }
-  }
-  return d;
-};
-
-/** The color of the flower nearest to `p`: of its stem, or of one of its layers. */
-const colorAt = (flowers: Flower[], p: Vec3) => {
-  "use gpu";
-  let best = 1e9;
-  let albedo = vec3(0);
-  for (const f of flowers) {
-    const s = stemOf(f, p);
-    if (s < best) {
-      best = s;
-      albedo = f.stem.xyz;
-    }
-    const l = layers(f, p);
-    if (l.x < best) {
-      best = l.x;
-      albedo = f.outer.xyz;
-    }
-    if (l.y < best) {
-      best = l.y;
-      albedo = f.inner.xyz;
-    }
-    if (l.z < best) {
-      best = l.z;
-      albedo = f.heart.xyz;
-    }
-  }
-  return albedo;
-};
-
-/** Which way the flower at `p` faces: four samples, at the corners of a tetrahedron. */
-const normalAt = (flowers: Flower[], p: Vec3) => {
-  "use gpu";
-  let n = vec3(0);
-  for (let i = 0; i < 4; i++) {
-    const e = vec3(i === 0 || i === 3 ? 1 : -1, i >= 2 ? 1 : -1, i === 1 || i === 3 ? 1 : -1) * 0.5773;
-    n += e * flowersAt(flowers, p + e * 0.0005);
-  }
-  return normalize(n);
-};
-
-// --- Light --------------------------------------------------------------------
-
-interface Look {
-  sky: Vec4;
-  field: Vec4;
-  shadow: Vec4;
-}
-
-/** The highest a flower reaches: above it, nothing casts a shadow. */
-const TOP = 2.2;
-
-/** How much sun reaches `p`: 0 in a shadow, 1 in the open, and a pixel or so between. */
-const sunAt = (flowers: Flower[], p: Vec3) => {
-  "use gpu";
-  let open = 1;
-  let t = 0.01;
-  for (let i = 0; i < 48; i++) {
-    const at = p + LIGHT * t;
-    if (at.y > TOP) {
-      break;
-    }
-    const h = flowersAt(flowers, at);
-    open = min(open, clamp((HARD * h) / t, 0, 1));
-    if (open < 0.001) {
-      break;
-    }
-    t += clamp(h, 0.004, 0.4);
-  }
-  return open;
-};
-
-/**
- * A surface at `p`, facing `n`, of color `albedo`, in flat tones: in the sun,
- * in a shadow, and between the two where it faces the sun less than `turned`.
- */
-const lit = (flowers: Flower[], look: Look, p: Vec3, n: Vec3, albedo: Vec3, turned: number) => {
-  "use gpu";
-  const facing = dot(n, LIGHT);
-  const ink = mix(albedo, look.shadow.xyz, INK);
-  const day = mix(mix(albedo, ink, 0.5), albedo, smoothstep(turned - 0.02, turned + 0.02, facing));
-  // Paper is thin: the side away from the sun is in the shadow.
-  const sun = smoothstep(0, 0.04, facing) * sunAt(flowers, p + n * 0.002);
-  return mix(ink, day, sun);
-};
-
-// --- The camera -----------------------------------------------------------------
-
-interface Camera {
-  /** The size of the picture, in pixels. */
-  screen: Vec2;
-  eye: Vec3;
-  right: Vec3;
-  up: Vec3;
-  forward: Vec3;
-}
-
-const FOCAL = 1.8;
-const FAR = 40;
-
-/** The ray through `pixel`. */
-const rayThrough = (pixel: Vec2, camera: Camera) => {
-  "use gpu";
-  const uv = (pixel * 2 - camera.screen) / camera.screen.y;
-  return normalize(camera.forward * FOCAL + camera.right * uv.x - camera.up * uv.y);
-};
+const SKY = color("#cfe3f3");
+const FIELD = color("#efeee8");
+/** The colors of a flower: its outer petals, its inner petals, its heart. */
+const COLORS: [Color, Color, Color][] = [
+  ["#ff68d9", "#ff3399", "#ffc200"],
+  ["#fffaf2", "#ff9ad5", "#ffc200"],
+  ["#ffc200", "#ff9300", "#f01f25"],
+  ["#ff9300", "#ff6a00", "#ffc200"],
+  ["#f01f25", "#b40709", "#ffc200"],
+  ["#72bcfa", "#3893ff", "#fffaf2"],
+];
 
 // --- Two passes ---------------------------------------------------------------
 
@@ -272,27 +75,28 @@ const reaches = (f: Flower, from: Vec3, dir: Vec3, base: number, spread: number)
   // The sphere around the whole flower, from the ground to its head: around
   // the middle of its stem, out to the corners of its head.
   const middle = vec3(f.c.x, 0.5 * f.c.y, f.c.z);
-  const radius = 1.05 * length(vec2(0.5 * f.c.y + 1.25 * f.size, 1.25 * f.size));
+  const radius = 1.05 * length(vec2(0.5 * f.c.y + HEAD * f.size, HEAD * f.size));
   const o = middle - from;
   const along = dot(o, dir);
   return length(o - dir * along) < radius + base + max(along, 0) * spread * 1.05;
 };
 
-const Sky = ({ look }: { look: Look }) => {
+const Sky = () => {
   "use gpu";
-  return look.sky;
+  return SKY;
 };
 
 /** The field, where no flower is in the way: a plane, lit by the sun or not. `flowers` are the ones whose shadows can reach it. */
-const Field = ({ flowers, look, camera }: { flowers: Flower[]; look: Look; camera: Camera }) => {
+const Field = ({ flowers, camera }: { flowers: Flower[]; camera: Camera }) => {
   "use gpu";
-  const { p } = useCompute();
+  const { globalInvocationId } = useCompute();
+  const p = globalInvocationId + 0.5;
   const dir = rayThrough(p + 0.5, camera);
   if (dir.y > -0.0001) {
-    return look.sky;
+    return SKY;
   }
   const at = camera.eye + dir * (-camera.eye.y / dir.y);
-  return vec4(lit(flowers, look, at, vec3(0, 1, 0), look.field.xyz, 0), 1);
+  return vec4(lit(flowers, at, vec3(0, 1, 0), FIELD.xyz, 0), 1);
 };
 
 /**
@@ -300,21 +104,10 @@ const Field = ({ flowers, look, camera }: { flowers: Flower[]; look: Look; camer
  * stopped, to the field. Where a ray passes within a pixel of the edge of a
  * flower, that edge is mixed in: the nearer, the more.
  */
-const March = ({
-  near,
-  flowers,
-  look,
-  camera,
-  start,
-}: {
-  near: Flower[];
-  flowers: Flower[];
-  look: Look;
-  camera: Camera;
-  start: number;
-}) => {
+const March = ({ near, flowers, camera, start }: { near: Flower[]; flowers: Flower[]; camera: Camera; start: number }) => {
   "use gpu";
-  const { p } = useCompute();
+  const { globalInvocationId } = useCompute();
+  const p = globalInvocationId + 0.5;
   const dir = rayThrough(p + 0.5, camera);
   const eye = camera.eye;
   // How wide a pixel is, for each unit along the ray.
@@ -349,16 +142,16 @@ const March = ({
     lastAt = t;
     t += d;
   }
-  let rgb = look.sky.xyz;
+  let rgb = SKY.xyz;
   if (hit) {
     const at = eye + dir * t;
-    rgb = lit(flowers, look, at, normalAt(near, at), colorAt(near, at), TURNED);
+    rgb = lit(flowers, at, normalAt(near, at), colorAt(near, at), TURNED);
   } else if (dir.y < 0) {
-    rgb = lit(flowers, look, eye + dir * field, vec3(0, 1, 0), look.field.xyz, 0);
+    rgb = lit(flowers, eye + dir * field, vec3(0, 1, 0), FIELD.xyz, 0);
   }
   if (edge < 1) {
     const at = eye + dir * edgeAt;
-    const passed = lit(flowers, look, at, normalAt(near, at), colorAt(near, at), TURNED);
+    const passed = lit(flowers, at, normalAt(near, at), colorAt(near, at), TURNED);
     rgb = mix(rgb, passed, 1 - edge);
   }
   return vec4(rgb, 1);
@@ -369,7 +162,7 @@ const March = ({
 // program for the tile's pixels. Where they only see the field, it keeps the
 // flowers whose shadows can fall on the patch of field they see: the cone
 // from there towards the sun.
-const Tile = ({ tile, flowers, look, camera }: { tile: Vec2; flowers: Flower[]; look: Look; camera: Camera }) => {
+const Tile = ({ tile, flowers, camera }: { tile: Vec2; flowers: Flower[]; camera: Camera }) => {
   "use gpu";
   const dir = rayThrough((tile + 0.5) * TILE, camera);
   // How fast the cone widens: at a distance t, every ray of the tile is
@@ -385,9 +178,9 @@ const Tile = ({ tile, flowers, look, camera }: { tile: Vec2; flowers: Flower[]; 
   const casters: List<Flower, 16> = flowers.filter((f) => reaches(f, vec3(patch.x, 0, patch.z), LIGHT, across, 1 / HARD));
   if (near.length === 0) {
     if (dir.y > spread) {
-      return <Sky look={look} />;
+      return <Sky />;
     }
-    return <Field flowers={casters} look={look} camera={camera} />;
+    return <Field flowers={casters} camera={camera} />;
   }
   let t = 0;
   for (let i = 0; i < 48; i++) {
@@ -395,7 +188,7 @@ const Tile = ({ tile, flowers, look, camera }: { tile: Vec2; flowers: Flower[]; 
     const radius = t * spread;
     // Every ray of the tile has met the field, before any flower.
     if (at.y < -radius) {
-      return <Field flowers={casters} look={look} camera={camera} />;
+      return <Field flowers={casters} camera={camera} />;
     }
     const d = flowersAt(near, at);
     if (d < radius) {
@@ -403,44 +196,13 @@ const Tile = ({ tile, flowers, look, camera }: { tile: Vec2; flowers: Flower[]; 
     }
     t += d - radius;
     if (t > FAR) {
-      return <Field flowers={casters} look={look} camera={camera} />;
+      return <Field flowers={casters} camera={camera} />;
     }
   }
-  return <March near={near} flowers={flowers} look={look} camera={camera} start={t} />;
+  return <March near={near} flowers={flowers} camera={camera} start={t} />;
 };
 
 // --- The CPU ------------------------------------------------------------------
-
-type Triple = [number, number, number];
-const sub = (a: Triple, b: Triple): Triple => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const cross = (a: Triple, b: Triple): Triple => [
-  a[1] * b[2] - a[2] * b[1],
-  a[2] * b[0] - a[0] * b[2],
-  a[0] * b[1] - a[1] * b[0],
-];
-const unit = (a: Triple): Triple => {
-  const l = Math.hypot(...a);
-  return [a[0] / l, a[1] / l, a[2] / l];
-};
-const toVec3 = (a: Triple) => vec3(a[0], a[1], a[2]);
-
-/** A camera at `eye`, looking at `target`. */
-const lookAt = (eye: Triple, target: Triple, screen: Vec2): Camera => {
-  const forward = unit(sub(target, eye));
-  const right = unit(cross(forward, [0, 1, 0]));
-  const up = cross(right, forward);
-  return { screen, eye: toVec3(eye), right: toVec3(right), up: toVec3(up), forward: toVec3(forward) };
-};
-
-// The colors of a flower: its outer petals, its inner petals, its heart.
-const COLORS: [Color, Color, Color][] = [
-  ["#ff68d9", "#ff3399", "#ffc200"],
-  ["#fffaf2", "#ff9ad5", "#ffc200"],
-  ["#ffc200", "#ff9300", "#f01f25"],
-  ["#ff9300", "#ff6a00", "#ffc200"],
-  ["#f01f25", "#b40709", "#ffc200"],
-  ["#72bcfa", "#3893ff", "#fffaf2"],
-];
 
 // Where each flower stands, how tall and how large, and how many petals.
 // Back to front.
@@ -462,36 +224,23 @@ const GARDEN: { x: number; z: number; height: number; size: number; count: numbe
 ];
 
 export const render = ({ time, width, height }: RenderContext) => {
-  const from: Triple = [0, 3.1, 4.4];
-  const camera = lookAt(from, [0, 0.55, -1.2], vec2(width, height));
-  const look: Look = { sky: color(SKY), field: color(FIELD), shadow: color(SHADOW) };
-  const stem = color(STEM);
+  const from = vec3(0, 3.1, 4.4);
+  const camera = lookAt(from, vec3(0, 0.55, -1.2), vec2(width, height));
   const flowers: Flower[] = GARDEN.map(({ x, z, height: tall, size, count }, i) => {
-    // Each head sways a little in the wind, and faces the camera, tipped up.
+    // Each head sways a little in the wind, and faces the camera, tipped up:
+    // its frame, on the CPU.
     const sway = 0.05 * Math.sin(0.6 * time + 1.7 * i);
-    const c: Triple = [x + sway, tall, z];
-    const n = unit([from[0] - c[0] + 2 * sway, from[1] - c[1] + 1.6, from[2] - c[2]]);
-    const u = unit(cross([0, 1, 0], n));
+    const c = vec3(x + sway, tall, z);
+    const n = normalize(vec3(from.x - c.x + 2 * sway, from.y - c.y + 1.6, from.z - c.z));
+    const u = normalize(cross(vec3(0, 1, 0), n));
     const v = cross(n, u);
     const [outer, inner, heart] = COLORS[(5 * i) % COLORS.length].map(color);
-    return {
-      c: toVec3(c),
-      u: toVec3(u),
-      v: toVec3(v),
-      n: toVec3(n),
-      size,
-      count,
-      turn: 0.03 * time * (i % 2 ? 1 : -1),
-      stem,
-      outer,
-      inner,
-      heart,
-    };
+    return { c, u, v, n, size, count, turn: 0.03 * time * (i % 2 ? 1 : -1), outer, inner, heart };
   });
   const columns = Math.ceil(width / TILE);
   const rows = Math.ceil(height / TILE);
   // Pass one, per tile: which flowers can its rays reach, and how far can they go before one could be hit?
-  const tiles = compute([columns, rows], (tile) => <Tile tile={tile} flowers={flowers} look={look} camera={camera} />);
+  const tiles = compute([columns, rows], (tile) => <Tile tile={tile} flowers={flowers} camera={camera} />);
   // Pass two, per pixel: render what its tile handed over.
   const image = compute([width, height], (p) => {
     "use gpu";

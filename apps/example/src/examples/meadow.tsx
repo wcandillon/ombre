@@ -1,3 +1,14 @@
+// Meadow: sixty flowers in the grass, swaying as a breeze goes by, in two
+// passes. The first runs once per tile of 16 by 16 pixels, and keeps the
+// drawings that can reach the tile; the second runs once per pixel, and draws
+// only what its tile kept. A tile that nothing reaches does not hand its
+// pixels an empty loop: it hands them another component, `Grass`.
+//
+// The drawings are Hello World's, from ./drawings: a shape and a shade, two
+// closures made on the CPU, and `Drawings`, which draws them. Here a petal is
+// folded along its middle, like paper: one half in the light, the other a
+// shade darker. The picture on the right shows what each tile picked.
+
 import {
   abs,
   atan2,
@@ -9,7 +20,6 @@ import {
   round,
   saturate,
   sin,
-  useCompute,
   vec2,
   type Color,
   type List,
@@ -18,18 +28,8 @@ import {
   type Vec4,
 } from "@wcandillon/retine";
 
-import { fold, lens, next, TAU } from "./flowers";
-
-// Meadow: sixty flowers in the grass, swaying as a breeze goes by, in two
-// passes. The first runs once per tile of 16 by 16 pixels, and keeps the
-// drawings that can reach the tile; the second runs once per pixel, and draws
-// only what its tile kept. A tile that nothing reaches does not hand its
-// pixels an empty loop: it hands them another component, `Grass`.
-//
-// The drawings are Hello World's: a shape and a shade, two closures made on
-// the CPU. Here a petal is folded along its middle, like paper: one half in
-// the light, the other a shade darker. The picture on the right shows what
-// each tile picked.
+import { disc, Drawings, solid, TILE, touches, type Drawing, type Shade, type Shape } from "./drawings";
+import { ring, TAU } from "./flowers";
 
 // --- Parameters (edit me) -----------------------------------------------------
 
@@ -41,7 +41,7 @@ const BREEZE = 0.5;
 /** How fast the flowers turn, in turns per second. Half of them turn the other way. */
 const SPIN = 0.008;
 
-const GRASS: Color = "#008856";
+const GRASS = color("#008856");
 /** Each flower: the light half of its petals, the dark half, and its heart. */
 const COLORS: [Color, Color, Color][] = [
   ["#ff68d9", "#ff3399", "#ffc200"],
@@ -52,27 +52,12 @@ const COLORS: [Color, Color, Color][] = [
   ["#72bcfa", "#3893ff", "#fffaf2"],
 ];
 
-// --- Drawings -----------------------------------------------------------------
-
-type Shape = (p: Vec2) => number;
-type Shade = (p: Vec2) => Vec4;
-
-interface Drawing {
-  shape: Shape;
-  shade: Shade;
-}
+// --- Flowers ------------------------------------------------------------------
 
 /** `count` petals around `c`, `r` long, turned by `turn` petals. A petal is a lens. */
 const flower = ({ c, r, count, turn, halfWidth }: { c: Vec2; r: number; count: number; turn: number; halfWidth: number }): Shape => (p) => {
   "use gpu";
-  // In a petal's folded frame, the ring is the petal and the next one.
-  const own = fold((p - c) / r, count, turn);
-  return r * min(lens(own, 0.5, halfWidth, 0.5, 0), lens(next(own, count), 0.5, halfWidth, 0.5, 0));
-};
-
-const disc = ({ c, r }: { c: Vec2; r: number }): Shape => (p) => {
-  "use gpu";
-  return length(p - c) - r;
+  return r * ring((p - c) / r, count, turn, { at: 0.5, halfWidth, halfLength: 0.5, soft: 0, point: 0 }).union;
 };
 
 /**
@@ -92,48 +77,23 @@ const folded = ({ c, count, turn, light, dark, px }: { c: Vec2; count: number; t
   return mix(dark, light, saturate(0.5 + (side < 0 ? -d : d) * px));
 };
 
-const solid = ({ color }: { color: Vec4 }): Shade => () => {
-  "use gpu";
-  return color;
-};
-
 // --- Two passes ---------------------------------------------------------------
 
-// A tile is 16 by 16 pixels. The scene is in units of a 1080p picture:
-// `scale` turns them into pixels.
-const TILE = 16;
-
-/** Can this shape reach this tile? Its distance at the center of the tile says so. */
-const touches = (shape: Shape, tile: Vec2, scale: number) => {
+const Grass = () => {
   "use gpu";
-  return shape(((tile + 0.5) * TILE) / scale) * scale < TILE * 0.7072 + 0.5;
-};
-
-const Grass = ({ grass }: { grass: Vec4 }) => {
-  "use gpu";
-  return grass;
-};
-
-const Drawings = ({ drawings, grass, scale }: { drawings: Drawing[]; grass: Vec4; scale: number }) => {
-  "use gpu";
-  const { p } = useCompute();
-  const q = p / scale;
-  let dst = grass;
-  for (const { shape, shade } of drawings) {
-    dst = mix(dst, shade(q), saturate(0.5 - shape(q) * scale));
-  }
-  return dst;
+  return GRASS;
 };
 
 // Runs once per tile. It returns an element, not a color: the rest of the
-// program for this tile, with the drawings it kept.
-const Tile = ({ tile, drawings, grass, scale }: { tile: Vec2; drawings: Drawing[]; grass: Vec4; scale: number }) => {
+// program for this tile, with the drawings it kept. The scene is in units of
+// a 1080p picture: `scale` turns them into pixels.
+const Tile = ({ tile, drawings, scale }: { tile: Vec2; drawings: Drawing[]; scale: number }) => {
   "use gpu";
   const tiled: List<Drawing, 32> = drawings.filter(({ shape }) => touches(shape, tile, scale));
   if (tiled.length === 0) {
-    return <Grass grass={grass} />;
+    return <Grass />;
   }
-  return <Drawings drawings={tiled} grass={grass} scale={scale} />;
+  return <Drawings drawings={tiled} ground={GRASS} scale={scale} />;
 };
 
 // --- The CPU ------------------------------------------------------------------
@@ -188,10 +148,9 @@ export const render = ({ time, width, height, scale }: RenderContext) => {
       { shape: disc({ c, r: 0.16 * r }), shade: solid({ color: heart }) },
     ];
   });
-  const grass = color(GRASS);
   // Pass one, per tile: which drawings can reach it?
   const tiles = compute([Math.ceil(width / TILE), Math.ceil(height / TILE)], (tile) => (
-    <Tile tile={tile} drawings={drawings} grass={grass} scale={scale} />
+    <Tile tile={tile} drawings={drawings} scale={scale} />
   ));
   // Pass two, per pixel: draw what its tile kept.
   const image = compute([width, height], (p) => {

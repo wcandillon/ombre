@@ -21,7 +21,7 @@ yarn lint
 
 | File | What it is |
 | --- | --- |
-| [`language.ts`](packages/retine/src/language.ts) | What a program imports: types, constructors, and stand-ins for what only the GPU does |
+| [`language.ts`](packages/retine/src/language.ts) | What a program imports: types, constructors, WGSL's functions for the CPU, and stand-ins for what only the GPU does |
 | [`compiler.ts`](packages/retine/src/compiler.ts) | Reads a module with TypeScript's type checker and splits it in two |
 | [`layout.ts`](packages/retine/src/layout.ts) | Sizes, alignments and offsets, with WGSL's rules for storage buffers |
 | [`runtime.ts`](packages/retine/src/runtime.ts) | What the CPU half calls: it uploads what a pass captured and reads what it computed |
@@ -55,9 +55,19 @@ Both halves of every compiled program are written to `packages/retine/.retine/`,
 3. Add it to `src/__tests__/Examples.test.ts`, and run the tests with `UPDATE_SNAPSHOT=1`.
 4. For a picture of it in the documentation, add it to `src/__tests__/Docs.test.ts` too.
 
-An example can import functions from `./flowers` (`apps/example/src/examples/flowers.tsx`), which the playground shows in a tab of its own.
-A program is one module, so that import is a trick: `packages/retine/src/inline.ts` pastes the module at the end of the program before it is compiled, in the playground and in the tests.
-A top-level name cannot be declared in both.
+An example writes out what it teaches, and imports what an earlier example taught, from the modules next to it in `apps/example/src/examples`:
+
+| Module | What it holds | Imported by |
+| --- | --- | --- |
+| `flowers.tsx` | Shapes, operators, frames, petals and rings | Every example but Hello World |
+| `cards.tsx` | The page of four cards | Flowers, Misprint, Echoes, Stickers, Wildflowers |
+| `drawings.tsx` | Hello World's shapes and shades, `Drawings`, and the tile test | Meadow, Bouquet, Focus |
+| `paper.tsx` | The 3D flowers, the light and the camera | Paper Flowers |
+
+A module can hold closures: the compiler only makes kinds of the ones a program can make.
+A new module is listed in `modules` in `apps/example/src/lib/examples.ts`; the playground shows each module a program imports in a tab next to it, where it can be edited.
+A program is one module, so an import is a trick: `packages/retine/src/inline.ts` pastes the modules at the end of the program before it is compiled, in the playground and in the tests.
+A top-level name cannot be declared in both, and the top level of a program cannot read a constant of a module: it comes after.
 
 ## The site
 

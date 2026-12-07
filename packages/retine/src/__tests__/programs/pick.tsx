@@ -59,10 +59,11 @@ const Background = () => {
 
 const Drawings = ({ drawings, scale }: { drawings: Drawing[]; scale: number }) => {
   "use gpu";
-  const { p, screen } = useCompute();
+  const { globalInvocationId, gridSize } = useCompute();
+  const p = globalInvocationId + 0.5;
   let dst = vec4(0);
   for (const { shape, shade } of drawings) {
-    dst = mix(dst, shade(p / screen), saturate(0.5 - shape(p / scale) * scale));
+    dst = mix(dst, shade(p / gridSize), saturate(0.5 - shape(p / scale) * scale));
   }
   return dst;
 };

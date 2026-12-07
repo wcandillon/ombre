@@ -1,3 +1,14 @@
+// Misprint: four flowers, printed and not painted. Every petal is a drawing of
+// its own in one of four inks, which multiplies what is already printed: no
+// ink covers another. Where petals overlap, the ink is printed twice; where two
+// plates overlap, the inks mix. Nobody chose the colors of those overlaps, and
+// they are the picture. Each plate slips a little: no plate lands exactly where
+// the last one did.
+//
+// One pass. A pixel finds the card it is on and prints that card's flower: a
+// ring of petals is a loop, and a petal is a lens, what two discs share.
+// The lens and the frames come from ./flowers, the cards from ./cards.
+
 import {
   atan2,
   color,
@@ -16,18 +27,8 @@ import {
   type Vec4,
 } from "@wcandillon/retine";
 
-import { cardAt, cardSide, circle, coverage, fill, lens, onCard, place, TAU } from "./flowers";
-
-// Misprint: four flowers, printed and not painted. Every petal is a drawing of
-// its own in one of four inks, which multiplies what is already printed: no
-// ink covers another. Where petals overlap, the ink is printed twice; where two
-// plates overlap, the inks mix. Nobody chose the colors of those overlaps, and
-// they are the picture. Each plate slips a little: no plate lands exactly where
-// the last one did.
-//
-// One pass. A pixel finds the card it is on and prints that card's flower: a
-// ring of petals is a loop, and a petal is a lens, what two discs share.
-// The lens, the frames and the cards come from ./flowers.
+import { cardAt, cardSide, onCard } from "./cards";
+import { circle, coverage, fill, lens, place, TAU } from "./flowers";
 
 // --- Parameters (edit me) -----------------------------------------------------
 

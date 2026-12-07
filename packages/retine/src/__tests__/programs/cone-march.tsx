@@ -210,15 +210,17 @@ const shade = (things: Thing[], at: Vec3, rd: Vec3, t: number, height: number) =
 // What a pixel renders when its tile found nothing: no march at all.
 const Sky = () => {
   "use gpu";
-  const { p, screen } = useCompute();
-  return toScreen(skyAlong(rayThrough(p, screen)));
+  const { globalInvocationId, gridSize } = useCompute();
+  const p = globalInvocationId + 0.5;
+  return toScreen(skyAlong(rayThrough(p, gridSize)));
 };
 
 // What a pixel renders otherwise: a march that starts where its tile stopped.
 const March = ({ things, eye, start }: { things: Thing[]; eye: Vec3; start: number }) => {
   "use gpu";
-  const { p, screen } = useCompute();
-  const dir = rayThrough(p, screen);
+  const { globalInvocationId, gridSize } = useCompute();
+  const p = globalInvocationId + 0.5;
+  const dir = rayThrough(p, gridSize);
 
   let t = start;
   let hit = 0;
@@ -236,7 +238,7 @@ const March = ({ things, eye, start }: { things: Thing[]; eye: Vec3; start: numb
   if (hit < 0.5) {
     return toScreen(skyAlong(dir));
   }
-  return toScreen(shade(things, eye + dir * t, dir, t, screen.y));
+  return toScreen(shade(things, eye + dir * t, dir, t, gridSize.y));
 };
 
 // Runs once per tile. It marches one cone that contains every ray of the
@@ -245,7 +247,7 @@ const March = ({ things, eye, start }: { things: Thing[]; eye: Vec3; start: numb
 const Tile = ({ tile, things, eye }: { tile: Vec2; things: Thing[]; eye: Vec3 }) => {
   "use gpu";
   // The pass runs once per tile: the picture is TILE times larger.
-  const size = useCompute().screen * TILE;
+  const size = useCompute().gridSize * TILE;
   const dir = rayThrough((tile + 0.5) * TILE, size);
   // How fast the rays of one tile spread: at a distance t, none is further
   // than t * spread from the ray through the center of the tile.

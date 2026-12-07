@@ -168,6 +168,7 @@ Send a number, and compare it on the GPU.
 
 `Vec2`, `Vec3` and `Vec4` are `vec2f`, `vec3f` and `vec4f`.
 On the CPU, a vector is a plain object: `vec2(128, 96)` is `{ x: 128, y: 96 }`. The operators only exist in compiled code.
+WGSL's functions run on both sides: on the CPU, `mix`, `normalize`, `cross`, `clamp`... compute what they compute on the GPU, component by component, so a camera or a palette can be prepared before it crosses.
 In a buffer, it is its components as floats, one after the other.
 
 A `vec3f` takes 12 bytes and is aligned like a `vec4f`, on 16.
@@ -187,6 +188,18 @@ color("#ff3399"); // or #rgb, #rgba, #rrggbbaa
 
 A string has no place on the GPU, so the name is turned into a vector before it crosses.
 The names are a few of CSS's, and a name `color` does not know is a type error.
+
+On the GPU, `color` takes a name or hex known when compiling, a literal or a constant of the module, and is pasted in as the vector it is.
+So a constant of the module can be a color, and GPU code reads it like any other:
+
+```tsx
+const GRASS = color("#008856");
+
+const Grass = () => {
+  "use gpu";
+  return GRASS; // vec4f(0.0, 0.5333333333333333, 0.33725490196078434, 1.0)
+};
+```
 `colors` takes several, and returns as many: see [Writing tuples](#writing-tuples).
 
 ## Objects
@@ -486,7 +499,7 @@ interface Drawing {
 
 WGSL has no function pointers: a shader cannot hold the address of a function.
 So a value of type `Shape` holds which function it is, its `kind`, and what that function captured.
-Every closure of the module with the type `Shape` is a kind of `Shape`, and the struct has a field per kind:
+Every closure of the module with the type `Shape` is a kind of `Shape`, if the program can make it, and the struct has a field per kind:
 
 ```wgsl
 struct Shape {

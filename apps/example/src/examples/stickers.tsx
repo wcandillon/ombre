@@ -1,3 +1,12 @@
+// Stickers: four die-cut flowers. Each flower is one shape, a blob of
+// ./flowers (a heart and its petals, melted together), and everything else is
+// that same shape grown, shrunk or moved: a white border is the shape grown,
+// the shadow is the border seen from a pixel moved towards the light, and a
+// gloss and a shade are the shape shrunk, less itself moved a little. Flat
+// colors, no blur: every layer is a distance and a color.
+//
+// One pass: a pixel finds the card it is on, and draws that card's sticker.
+
 import {
   color,
   compute,
@@ -14,16 +23,8 @@ import {
   type Vec4,
 } from "@wcandillon/retine";
 
-import { blob, cardAt, cardSide, circle, fill, fold, onCard, place, TAU, type Blob } from "./flowers";
-
-// Stickers: four die-cut flowers. Each flower is one shape, a blob of
-// ./flowers (a heart and its petals, melted together), and everything else is
-// that same shape grown, shrunk or moved: a white border is the shape grown,
-// the shadow is the border seen from a pixel moved towards the light, and a
-// gloss and a shade are the shape shrunk, less itself moved a little. Flat
-// colors, no blur: every layer is a distance and a color.
-//
-// One pass: a pixel finds the card it is on, and draws that card's sticker.
+import { cardAt, cardSide, onCard } from "./cards";
+import { blob, circle, fill, fold, place, TAU, type Blob } from "./flowers";
 
 // --- Parameters (edit me) -----------------------------------------------------
 

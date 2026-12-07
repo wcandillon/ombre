@@ -51,6 +51,14 @@ test.each(EXAMPLES)("%s", async (id, frames) => {
   }
 }, 120_000);
 
+// The programs a page of the documentation runs in a playground, from
+// apps/docs/programs: what each shows until it runs.
+test.each(["hello"])("the program %s of the documentation", async (id) => {
+  const { program } = await load(`../../apps/docs/programs/${id}.tsx`);
+  const image = toImage(await program.render(context(0, 960, 540)));
+  await checkImageData(image, `${IMAGES}/programs/${id}.png`);
+}, 120_000);
+
 test.each([0, 1, 2, 3])("the flower %i of the home page", async (flower) => {
   const { program } = await load("../../apps/docs/programs/hero.tsx");
   const image = toImage(

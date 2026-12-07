@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { type Grid, presenter, retine } from "@/lib/gpu";
 import { basePath } from "@/lib/shared";
 
 /**
@@ -13,78 +14,6 @@ import { basePath } from "@/lib/shared";
  * does not cover is transparent, and the page shows through. Without WebGPU,
  * or until the program runs, a picture of it stays in its place.
  */
-
-/** What `render` returns: a pass, which knows the buffer it computed into. */
-interface Grid {
-  width: number;
-  height: number;
-  buffer?: GPUBuffer;
-}
-
-// Draws a grid of premultiplied vec4 colors, one fragment per cell.
-const PRESENT = /* wgsl */ `
-@group(0) @binding(0) var<storage, read> colors: array<vec4f>;
-@group(0) @binding(1) var<uniform> size: vec2u;
-
-@vertex
-fn vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
-  let corner = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
-  return vec4f(corner * 2.0 - 1.0, 0.0, 1.0);
-}
-
-@fragment
-fn fragment(@builtin(position) at: vec4f) -> @location(0) vec4f {
-  let cell = vec2u(at.xy);
-  return saturate(colors[cell.y * size.x + cell.x]);
-}
-`;
-
-const presenter = (device: GPUDevice, canvas: HTMLCanvasElement) => {
-  const context = canvas.getContext("webgpu")!;
-  const format = navigator.gpu.getPreferredCanvasFormat();
-  context.configure({ device, format, alphaMode: "premultiplied" });
-  const module = device.createShaderModule({ code: PRESENT });
-  const pipeline = device.createRenderPipeline({
-    layout: "auto",
-    vertex: { module, entryPoint: "vertex" },
-    fragment: { module, entryPoint: "fragment", targets: [{ format }] },
-  });
-  const size = device.createBuffer({
-    size: 8,
-    usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-  });
-  return ({ width, height, buffer }: Grid) => {
-    if (!buffer) {
-      return;
-    }
-    device.queue.writeBuffer(size, 0, new Uint32Array([width, height]));
-    const encoder = device.createCommandEncoder();
-    const pass = encoder.beginRenderPass({
-      colorAttachments: [
-        {
-          view: context.getCurrentTexture().createView(),
-          loadOp: "clear",
-          storeOp: "store",
-          clearValue: { r: 0, g: 0, b: 0, a: 0 },
-        },
-      ],
-    });
-    pass.setPipeline(pipeline);
-    pass.setBindGroup(
-      0,
-      device.createBindGroup({
-        layout: pipeline.getBindGroupLayout(0),
-        entries: [
-          { binding: 0, resource: { buffer } },
-          { binding: 1, resource: { buffer: size } },
-        ],
-      }),
-    );
-    pass.draw(3);
-    pass.end();
-    device.queue.submit([encoder.finish()]);
-  };
-};
 
 /**
  * The most pixels across. The flower grows with the width of the page, and a
@@ -123,18 +52,15 @@ export function Flower({ className = "" }: { className?: string }) {
       );
 
     (async () => {
-      const adapter = await navigator.gpu.requestAdapter();
-      const device = await adapter?.requestDevice();
+      const [device, program] = await Promise.all([
+        retine(),
+        import("@/generated/hero"),
+      ]);
       if (!device || stopped) {
         return;
       }
       most = Math.min(MOST, largest(device));
-      const [retine, program] = await Promise.all([
-        import("@wcandillon/retine"),
-        import("@/generated/hero"),
-      ]);
-      retine.configure({ device });
-      const present = presenter(device, target);
+      const present = presenter(device, target, "premultiplied");
       const still = window.matchMedia("(prefers-reduced-motion: reduce)");
       const start = performance.now();
       const draw = async () => {

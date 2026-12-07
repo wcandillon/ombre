@@ -8006,6 +8006,7 @@ __metadata:
   resolution: "example@workspace:apps/example"
   dependencies:
     "@codemirror/lang-javascript": "npm:^6.2.2"
+    "@codemirror/language": "npm:^6.6.0"
     "@codemirror/view": "npm:^6.44.2"
     "@fontsource-variable/fraunces": "npm:^5.3.1"
     "@types/node": "npm:^22.13.9"

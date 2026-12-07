@@ -570,17 +570,18 @@ const rayThrough = (camera: Camera, uv: Vec2) => {
 
 const Primitives = ({ things, camera }: { things: Thing[]; camera: Camera }) => {
   "use gpu";
-  const { p, screen } = useCompute();
+  const { globalInvocationId, gridSize } = useCompute();
+  const p = globalInvocationId + 0.5;
   // From the bottom left, as in the original.
-  const frag = vec2(p.x, screen.y - p.y);
+  const frag = vec2(p.x, gridSize.y - p.y);
   let total = vec3(0);
   for (let m = 0; m < AA; m++) {
     for (let n = 0; n < AA; n++) {
       const o = (vec2(m, n) + 0.5) / AA - 0.5;
-      const rd = rayThrough(camera, ((frag + o) * 2 - screen) / screen.y);
+      const rd = rayThrough(camera, ((frag + o) * 2 - gridSize) / gridSize.y);
       // The rays of the next pixels, to filter the checkerboard.
-      const rdx = rayThrough(camera, ((frag + vec2(1, 0)) * 2 - screen) / screen.y);
-      const rdy = rayThrough(camera, ((frag + vec2(0, 1)) * 2 - screen) / screen.y);
+      const rdx = rayThrough(camera, ((frag + vec2(1, 0)) * 2 - gridSize) / gridSize.y);
+      const rdy = rayThrough(camera, ((frag + vec2(0, 1)) * 2 - gridSize) / gridSize.y);
       total += shade(things, camera.eye, rd, rdx, rdy);
     }
   }

@@ -35,7 +35,8 @@ A component is a function of props, marked `"use gpu"`:
 ```tsx
 const Drawings = ({ drawings, grass }: { drawings: Drawing[]; grass: Vec4 }) => {
   "use gpu";
-  const { p } = useCompute();
+  const { globalInvocationId } = useCompute();
+  const p = globalInvocationId + 0.5;
   let dst = grass;
   for (const { shape, shade } of drawings) {
     dst = mix(dst, shade(p), saturate(0.5 - shape(p)));
@@ -45,8 +46,8 @@ const Drawings = ({ drawings, grass }: { drawings: Drawing[]; grass: Vec4 }) => 
 ```
 
 The drawings are the ones of [Hello World](./hello-world.mdx#a-first-program): a shape and a shade, two closures made on the CPU.
-`useCompute()` gives the component the cell it is rendered in: `p` is the center of the cell, `screen` the size of the grid.
-Props come from whoever made the element. `p` comes from the pass.
+`useCompute()` gives the component the invocation it is rendered in, with WebGPU's names: `globalInvocationId` is its cell, `gridSize` the size of the grid. `p` is the center of the cell.
+Props come from whoever made the element. The invocation comes from the pass.
 
 `<Drawings drawings={drawings} grass={grass} />` is an element: this component, with these props, not called yet.
 When a kernel returns an element, the pass renders it: it calls the component, once, in that cell.
@@ -94,15 +95,15 @@ const image = await compute([960, 540], (p) => {
 
 ## What `useCompute()` reads
 
-`useCompute()` returns the cell that the running pass is computing:
+`useCompute()` returns the invocation of the running pass, as WebGPU names it. A pass runs one invocation per cell of its grid:
 
-- `p` is the center of the cell, `cell + 0.5`. In a pass of pixels it is the center of the pixel, not its corner.
-- `screen` is the size of the grid, in cells.
+- `globalInvocationId` is the cell: `global_invocation_id.xy`, whole numbers from 0. In a pass of pixels it is the corner of the pixel; `globalInvocationId + 0.5` is its center.
+- `gridSize` is the size of the grid, in cells: what `compute` was given.
 
 It reads the pass that renders the component, not the pass that made the element.
-`<Drawings />` is made in the first pass, once per tile, and rendered in the second, once per pixel. So `Drawings` gets a pixel: `p` goes up to 960 by 540, and `screen` is 960 by 540.
-In `Tile`, `useCompute()` would give the center of the tile, in a grid of 60 by 34.
-This is why `p` is not a prop: one element can be rendered for many cells, and each of them has its own `p`.
+`<Drawings />` is made in the first pass, once per tile, and rendered in the second, once per pixel. So `Drawings` gets a pixel: `globalInvocationId` goes up to 959 by 539, and `gridSize` is 960 by 540.
+In `Tile`, `useCompute()` would give the tile, in a grid of 60 by 34.
+This is why the pixel is not a prop: one element can be rendered for many cells, and each of them is its own invocation.
 
 It looks like a React hook but it is not one: it keeps no state, and it can be called anywhere in a `"use gpu"` function, a component, a closure or a plain function.
 The compiler replaces it with `_ctx`, a value that each pass makes once per cell and hands to every GPU function it calls (see [what a pass becomes](./manifest.mdx#a-pass-on-the-gpu)).

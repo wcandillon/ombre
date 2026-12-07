@@ -4,7 +4,7 @@
 import type { RenderContext } from "@wcandillon/retine";
 import precompiled from "virtual:compiled";
 
-import { examples } from "./examples";
+import { examples, modules as originals } from "./examples";
 import { RUNTIME } from "./links";
 
 /** What the dev server answers to /compile. */
@@ -56,11 +56,18 @@ export interface Frame {
   pictures: Picture[];
 }
 
-export const compileSource = async (source: string): Promise<Compiled> => {
+/** Compiles a program, with the texts of the modules it imports, by their names. */
+export const compileSource = async (
+  source: string,
+  modules: Record<string, string> = {},
+): Promise<Compiled> => {
   if (import.meta.env.PROD) {
-    return precompiledFor(source);
+    return precompiledFor(source, modules);
   }
-  const response = await fetch("/compile", { method: "POST", body: source });
+  const response = await fetch("/compile", {
+    method: "POST",
+    body: JSON.stringify({ source, modules }),
+  });
   const answer = await response.json();
   if (answer.error) {
     throw new Error(answer.error);
@@ -70,14 +77,21 @@ export const compileSource = async (source: string): Promise<Compiled> => {
 
 /**
  * On the static site, there is no server to compile: an example runs as the
- * build compiled it, and an edited program waits for the dev server.
+ * build compiled it, and an edited program, or module, waits for the dev
+ * server.
  */
-const precompiledFor = (source: string): Compiled => {
+const precompiledFor = (
+  source: string,
+  modules: Record<string, string>,
+): Compiled => {
   const example = examples.find((each) => each.source === source);
-  const compiled = example && precompiled[example.id];
+  const edited = Object.entries(modules).some(
+    ([name, text]) => originals[name] !== text,
+  );
+  const compiled = example && !edited && precompiled[example.id];
   if (!compiled) {
     throw new Error(
-      "This page runs the examples as they were compiled with the site. To run an edited program, start the playground with its compiler: yarn workspace example dev",
+      "This page runs the examples as they were compiled with the site. To run an edited program or module, start the playground with its compiler: yarn workspace example dev",
     );
   }
   // The language is a chunk of the site, imported by its URL.
