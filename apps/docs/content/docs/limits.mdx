@@ -40,6 +40,32 @@ The capacity is chosen when compiling, for every cell. A real version could coun
 - An element is made on the GPU. JSX in CPU code is refused.
 - The kinds of a closure type are closed when compiling: a new kind is a new shader.
 
+## Memory
+
+Rétine has no heap. Every array and every grid is a buffer of its own, and a closure holds what it captured in place.
+The generated WGSL reads well that way, and it has a cost.
+
+- **A pass binds 8 storage buffers at most.** One for what it computes, and one for each array and each grid it reads. A GPU allows 8 in a compute shader, unless the device is asked for more: that leaves 7 for arrays and grids. [`Values`](./manifest.mdx#what-a-pass-binds) is a uniform buffer, which is not one of them, unless it holds a tuple or a closure: then it takes one of the 7.
+- **An array that two passes capture is uploaded twice**, into two buffers.
+- **A closure is as large as all its kinds together.** A value of a function type has room for the captures of every kind, and fills its own: see [Function pointers](./closures.mdx#function-pointers). In [Primitives](https://wcandillon.github.io/retine/examples/primitives), a `Solid` has 22 kinds and takes 400 bytes, when its largest kind captures 48. Each item of the scene pays for it, and a new kind makes them all larger.
+- **Buffers are created as a program runs.** `Values`, and an array only its own pass reads, live in a buffer the pass keeps: it is written again each time the pass runs. A grid gets a buffer each time its pass runs. So does an array a later pass reads: a grid computed earlier still points into the one before. Those two go to a later pass once nothing refers to the grid any more. The garbage collector decides when, so a program that runs every frame creates buffers every frame.
+
+The compiler refuses a pass that binds more than 8. This one reads eight grids:
+
+```
+sum.tsx:3:3 this pass binds 9 storage buffers, and a GPU allows 8: what it computes, grid_g0, grid_g1, grid_g2, grid_g3, grid_g4, grid_g5, grid_g6, grid_g7
+  compute([256, 256], (p) => {
+```
+
+A real version could have a heap: one buffer for everything the CPU writes, where a pointer is an offset.
+A closure would be its kind and a pointer to what it captured: 8 bytes, whatever the number of kinds.
+An array would be a pointer and a length, which a closure could capture.
+A pass would bind the heap, where it binds a buffer per array today.
+
+A heap does nothing for grids: the GPU writes them, and a shader cannot allocate.
+In the examples, a pass reads far more grids than arrays.
+Grids need memory with a lifetime the program states, a frame for instance, where the garbage collector decides today.
+
 ## Types and tooling
 
 - **Operators need `"use gpu"`.** `p / 16` on vectors only type-checks inside a function that carries the directive. It relies on [tsover](https://github.com/software-mansion-labs/tsover), a TypeScript that supports operator overloading.

@@ -131,6 +131,16 @@ export const listLayout = (element: Layout, capacity: number): Layout => {
   };
 };
 
+/**
+ * A struct as a uniform buffer wants it, where it is a field of another: it
+ * starts on 16 bytes, and what follows it starts 16 bytes further at least.
+ */
+export const inUniform = (layout: Layout): Layout => ({
+  ...layout,
+  align: 16,
+  size: roundUp(layout.size, 16),
+});
+
 /** One pass, as the compiler hands it to the runtime. */
 export interface Kernel {
   wgsl: string;
@@ -149,8 +159,12 @@ export interface Kernel {
    * pass uploaded, that what it computed still points into.
    */
   bindings: string[];
-  /** The plain values the kernel captured, in one struct after the buffers above. */
-  values?: { layout: Layout };
+  /**
+   * The plain values the kernel captured, in one struct after the buffers
+   * above: a uniform buffer when its layout fits one, a storage buffer
+   * otherwise.
+   */
+  values?: { layout: Layout; uniform: boolean };
 }
 
 export interface Manifest {

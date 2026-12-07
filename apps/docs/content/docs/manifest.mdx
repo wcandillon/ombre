@@ -66,7 +66,7 @@ Everything a kernel captured ends up in a binding of its pass. These are the bin
 @group(0) @binding(0) var<storage, read_write> _out: array<vec4f>;
 @group(0) @binding(1) var<storage, read> pass0_drawings: array<Drawing>;
 @group(0) @binding(2) var<storage, read> grid_tiles: array<Element2>;
-@group(0) @binding(3) var<storage, read> _values: Values;
+@group(0) @binding(3) var<uniform> _values: Values;
 ```
 
 - **Binding 0 is what the pass computes**: one item per cell, of the type the kernel returns. If the kernel returns an element, the pass renders it first, and keeps what the component returns.
@@ -92,6 +92,19 @@ struct Values {
 ```
 
 A pass that captured none of these has no `Values`, and one binding less.
+
+`Values` is a uniform buffer when it holds numbers, vectors and objects of them, as in the second pass above.
+What is left in a storage buffer has to be in one: an array, as long as you like, and what a pass writes.
+
+A uniform buffer is stricter than a storage buffer: it wants an object on 16 bytes, and the items of a tuple 16 bytes apart.
+The compiler moves an object there, with `@align(16)`.
+A tuple and a closure are laid out for a storage buffer, so the `Values` of `grade`, which holds a `Shape`, stays in one:
+
+```wgsl
+@group(0) @binding(2) var<storage, read> _values: Values;
+```
+
+A GPU allows 8 storage buffers in a compute shader, so the compiler refuses a pass that binds more: see [Limits](./limits.mdx#memory).
 
 ### The size of a pass
 
@@ -193,7 +206,7 @@ The manifest has an entry per pass. This is the one of the second pass, without 
   "bindings": ["pass0_drawings", "grid_tiles"],
   "values": { "layout": { "t": "struct", "size": 8, "align": 8, "fields": [
     { "name": "tiles_size", "offset": 0, "layout": { "t": "vec2f", "size": 8, "align": 8 } }
-  ] } }
+  ] }, "uniform": true }
 }
 ```
 
@@ -201,7 +214,7 @@ The manifest has an entry per pass. This is the one of the second pass, without 
 - `uploads` are the arrays to upload, each with the layout of an item. The first pass has one: `drawings`.
 - `grids` are the earlier passes to bind.
 - `bindings` are the buffers to bind after the output, in order. `Values` comes last.
-- `values` is the layout of `Values`.
+- `values` is the layout of `Values`, and whether it is a uniform buffer.
 
 A layout is plain JSON. This is `Shape`, as the runtime gets it:
 
@@ -228,6 +241,9 @@ The runtime never sees a type. When a pass runs, it:
 4. dispatches.
 
 To write a closure, it finds the kind whose `closure` is the record's `$closure`, writes its `id` at offset 0, and its captures at the offset of that kind.
+
+`Values`, and an array only this pass reads, are written into a buffer the pass keeps from one run to the next.
+A grid, and an array a later pass reads, get a buffer at each run: see [Limits](./limits.mdx#memory).
 
 What it returns is a [grid](./types.mdx#grids): the buffer the pass wrote, still on the GPU.
 Awaiting it [reads it back](./types.mdx#reading-back): the same walk over the same layouts, the other way.

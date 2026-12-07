@@ -15,6 +15,7 @@ import ts from "typescript";
 
 import {
   arrayLayout,
+  inUniform,
   listLayout,
   primitive,
   structLayout,
@@ -29,6 +30,12 @@ import {
 export const MODULE = "@wcandillon/retine";
 /** How many items a filtered array can hold, unless a `List` type says otherwise. More are dropped. */
 export const CAPACITY = 16;
+/**
+ * How many storage buffers a pass can bind: what every WebGPU device allows
+ * (`maxStorageBuffersPerShaderStage`), unless it was asked for more. A uniform
+ * buffer is not one of them.
+ */
+export const MAX_BUFFERS = 8;
 
 type FnNode = ts.ArrowFunction | ts.FunctionExpression | ts.FunctionDeclaration;
 
@@ -220,6 +227,43 @@ const layoutOf = (t: GType): Layout => {
   }
   throw new Error(`a value of type ${typeKey(t)} cannot be put in a buffer`);
 };
+
+// --- Values, in a uniform buffer ------------------------------------------------
+
+/** Numbers and vectors: laid out the same in a uniform buffer and in a storage buffer. */
+const numeric = (t: GType) =>
+  ["f32", "u32", "i32", "vec2f", "vec3f", "vec4f"].includes(t.k);
+
+/**
+ * Whether the values a pass captured fit a uniform buffer: numbers, vectors,
+ * and objects of them. A tuple or a closure is laid out for a storage buffer,
+ * where two items can be less than 16 bytes apart: they keep `Values` in one.
+ */
+const fitsUniform = (fields: Field[]) =>
+  fields.every(
+    ({ type }) =>
+      numeric(type) ||
+      (type.k === "struct" &&
+        type.fields.every((field) => numeric(field.type))),
+  );
+
+/** How a field of `Values` sits in a uniform buffer: an object is moved to 16 bytes. */
+const uniformField = (t: GType): Layout =>
+  t.k === "struct" ? inUniform(layoutOf(t)) : layoutOf(t);
+
+/** The attributes that give a field of `Values` that place in WGSL. */
+const uniformAttributes = (t: GType) => {
+  const [natural, moved] = [layoutOf(t), uniformField(t)];
+  return [
+    natural.align === moved.align ? "" : `@align(${moved.align}) `,
+    natural.size === moved.size ? "" : `@size(${moved.size}) `,
+  ].join("");
+};
+
+const uniformLayout = (fields: Field[]): Layout =>
+  structLayout(
+    fields.map(({ name, type }) => ({ name, layout: uniformField(type) })),
+  );
 
 // --- One WGSL module ----------------------------------------------------------
 
@@ -801,7 +845,13 @@ export const compile = (
 
   // --- Declarations -----------------------------------------------------------
 
-  const declareRecord = (m: Module, name: string, fields: Field[]) => {
+  const declareRecord = (
+    m: Module,
+    name: string,
+    fields: Field[],
+    /** For `Values`, when it is a uniform buffer. */
+    uniform = false,
+  ) => {
     if (m.decls.get(name)) {
       return;
     }
@@ -810,7 +860,8 @@ export const compile = (
     const lines =
       kept.length > 0
         ? kept.map(
-            (field) => `  ${wgslName(field.name)}: ${typeName(m, field.type)},`,
+            (field) =>
+              `  ${uniform ? uniformAttributes(field.type) : ""}${wgslName(field.name)}: ${typeName(m, field.type)},`,
           )
         : ["  _pad: u32,"];
     m.decls.set(name, `struct ${name} {\n${lines.join("\n")}\n}`);
@@ -2715,14 +2766,25 @@ export const compile = (
       m.buffers.set(grid.global, gridTypes.get(grid.global)!);
     }
     const bindings = [...m.buffers.keys()];
+    // What the pass captured that is not an array goes to a uniform buffer,
+    // unless its layout only fits a storage buffer: then it is one more.
+    const uniform = fitsUniform(values);
+    const kept = values.length > 0 && !uniform;
+    const bound = 1 + bindings.length + (kept ? 1 : 0);
+    if (bound > MAX_BUFFERS) {
+      return fail(
+        site.call,
+        `this pass binds ${bound} storage buffers, and a GPU allows ${MAX_BUFFERS}: what it computes, ${bindings.join(", ")}${kept ? ", and the values it captured" : ""}`,
+      );
+    }
     const buffers = bindings.map(
       (global, i) =>
         `@group(0) @binding(${i + 1}) var<storage, read> ${global}: array<${typeName(m, m.buffers.get(global)!)}>;`,
     );
     if (values.length > 0) {
-      declareRecord(m, "Values", values);
+      declareRecord(m, "Values", values, uniform);
       buffers.push(
-        `@group(0) @binding(${bindings.length + 1}) var<storage, read> _values: Values;`,
+        `@group(0) @binding(${bindings.length + 1}) var<${uniform ? "uniform" : "storage, read"}> _values: Values;`,
       );
     }
     declareElements(m);
@@ -2753,7 +2815,12 @@ export const compile = (
       grids,
       bindings,
       ...(values.length > 0
-        ? { values: { layout: recordLayout(values) } }
+        ? {
+            values: {
+              layout: uniform ? uniformLayout(values) : recordLayout(values),
+              uniform,
+            },
+          }
         : {}),
     };
   };

@@ -124,6 +124,8 @@ Sizes and alignments are in bytes. They are [WGSL's own](https://www.w3.org/TR/W
 - a struct is aligned like its most aligned field, and its size is rounded up to that,
 - the items of an array are one stride apart: the size of an item, rounded up to its alignment.
 
+What a pass captured that is not an array sits in a uniform buffer when it can. There, an object starts on 16 bytes: see [What a pass binds](./manifest.mdx#what-a-pass-binds).
+
 Anything else is refused when compiling, with the place in your program: a `string`, or an optional property.
 
 ```
@@ -386,6 +388,7 @@ const tiles = compute([16, 16], (tile) => <Tile tile={tile} drawings={drawings} 
 
 Item `i` is written at `i` strides: 96 bytes per `Drawing` in [this example](./closures.mdx#a-drawing-byte-by-byte).
 The array is uploaded as it is at that moment. Changing it afterwards changes nothing on the GPU.
+Each array is one of the 8 storage buffers a pass can bind: see [Limits](./limits.mdx#memory).
 
 Which buffer an array is, is known when compiling. So an array takes no room where it is held.
 The props of `Tile`, `{ tile: Vec2; drawings: Drawing[] }`, are a struct of one field:
@@ -484,6 +487,7 @@ struct Shape_2 {
 ```
 
 On the GPU, `shape(p)` is a `switch` on the kind.
+The kinds do not overlap: a `Shape` is as large as all of them together, which [has a cost](./limits.mdx#memory).
 
 TypeScript checks that `circle` returns a `Shape`, and the compiler makes it a kind of that type.
 A new circle is new data. A new kind of shape is a new shader.
@@ -580,6 +584,7 @@ An element is made on the GPU: JSX in CPU code is refused.
 
 What a pass computed is a `Grid<T>`. It stays on the GPU, in the buffer the pass wrote: one `T` per cell, row by row.
 A later pass that captures it binds that buffer as it is. Nothing is copied.
+Each grid a pass reads is one of the 8 storage buffers it can bind: see [Limits](./limits.mdx#memory).
 
 ```tsx
 const grade = (image: Grid<Vec4>, gain: number) =>

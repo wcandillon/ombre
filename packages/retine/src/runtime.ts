@@ -23,8 +23,8 @@ const gpu = (): GPUDevice => {
   return configured;
 };
 
-/** Counters a test can read. */
-export const stats = { modules: 0, dispatches: 0 };
+/** Counters a test can read. `buffers` counts the ones created, not the ones used again. */
+export const stats = { modules: 0, dispatches: 0, buffers: 0 };
 
 /** A pass that ran: which kernel of its module, and what it computed. */
 export interface Traced {
@@ -187,31 +187,34 @@ const read = (view: DataView, at: number, layout: Layout): unknown => {
   }
 };
 
-const upload = (layout: Layout, items: unknown[]): GPUBuffer => {
-  const device = gpu();
+/** The bytes of `items`, one stride apart. */
+const encode = (layout: Layout, items: unknown[]): ArrayBuffer => {
   const step = stride(layout);
   const data = new ArrayBuffer(step * items.length);
   const view = new DataView(data);
   items.forEach((item, i) => write(view, i * step, layout, item));
-  const buffer = device.createBuffer({
-    size: data.byteLength,
-    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
-  });
-  device.queue.writeBuffer(buffer, 0, data);
-  return buffer;
+  return data;
 };
 
-// --- Passes -------------------------------------------------------------------
+// --- Buffers ------------------------------------------------------------------
 
-/** A pass's output, with what the runtime needs to hand it to a later pass. */
-interface Handle extends Grid {
-  buffer: GPUBuffer;
-  /** The arrays the pass read: what it computed can hold indices into them. */
-  buffers: Record<string, GPUBuffer>;
-}
+// A pass binds three kinds of buffers, and each lives as long as it is read.
+//
+// - What only the pass itself reads (its `Values`, and the arrays no later
+//   pass reads) lives in a buffer the pass keeps, written again at each run.
+// - An array a later pass reads gets a buffer per run: a grid computed earlier
+//   still holds indices into the one before.
+// - So does a grid.
+//
+// The last two are held by the grids that can read them. When nothing refers
+// to those grids any more, their buffers go to the next pass that needs one of
+// that size.
 
-// A program that runs every frame makes a grid per pass per frame. The buffer
-// of a grid nothing refers to any more is given to the next pass of that size.
+const create = (device: GPUDevice, size: number, usage: number) => {
+  stats.buffers++;
+  return device.createBuffer({ size, usage: usage | GPUBufferUsage.COPY_DST });
+};
+
 const spare = new Map<number, GPUBuffer[]>();
 const recycle = new FinalizationRegistry<GPUBuffer>((buffer) => {
   const sized = spare.get(buffer.size) ?? [];
@@ -223,12 +226,64 @@ const recycle = new FinalizationRegistry<GPUBuffer>((buffer) => {
   }
 });
 
-const output = (device: GPUDevice, size: number) =>
+/** A buffer of `size` bytes, to hold a grid or an array: a spare one, or a new one. */
+const take = (device: GPUDevice, size: number) =>
   spare.get(size)?.pop() ??
-  device.createBuffer({
-    size,
-    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
-  });
+  create(device, size, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC);
+
+/** An array a later pass reads. Every grid that can point into it holds it. */
+interface Shared {
+  buffer: GPUBuffer;
+}
+
+const share = (device: GPUDevice, data: ArrayBuffer): Shared => {
+  const shared = { buffer: take(device, data.byteLength) };
+  device.queue.writeBuffer(shared.buffer, 0, data);
+  recycle.register(shared, shared.buffer);
+  return shared;
+};
+
+/** A pass of a module, and what it keeps from one run to the next. */
+interface Pass {
+  kernel: Kernel;
+  pipeline?: GPUComputePipeline;
+  /** The buffers only this pass reads, by their name in its WGSL. */
+  own: Map<string, GPUBuffer>;
+  /** Its arrays that a later pass reads. */
+  shared: Set<string>;
+}
+
+/**
+ * Writes `data` into the buffer the pass keeps under `name`. The queue keeps
+ * writes and dispatches in order: the run before has read its own bytes by the
+ * time these land.
+ */
+const rewrite = (
+  device: GPUDevice,
+  pass: Pass,
+  name: string,
+  data: ArrayBuffer,
+  usage: number = GPUBufferUsage.STORAGE,
+) => {
+  let buffer = pass.own.get(name);
+  // A buffer is as long as its array: `arrayLength` reads it from there.
+  if (buffer?.size !== data.byteLength) {
+    buffer?.destroy();
+    buffer = create(device, data.byteLength, usage);
+    pass.own.set(name, buffer);
+  }
+  device.queue.writeBuffer(buffer, 0, data);
+  return buffer;
+};
+
+// --- Passes -------------------------------------------------------------------
+
+/** A pass's output, with what the runtime needs to hand it to a later pass. */
+interface Handle extends Grid {
+  buffer: GPUBuffer;
+  /** The arrays a later pass can read through what this one computed: it can hold indices into them. */
+  buffers: Record<string, Shared>;
+}
 
 /** The layouts whose cells are nothing but floats, and how many. */
 const FLOATS: Partial<Record<Layout["t"], number>> = {
@@ -244,12 +299,12 @@ const numbered = (wgsl: string) =>
     .join("\n");
 
 const run = (
-  kernel: Kernel,
-  pipelines: (GPUComputePipeline | undefined)[],
+  self: Pass,
   index: number,
   captures: Record<string, any>,
   [width, height]: readonly [number, number],
 ): Handle => {
+  const { kernel } = self;
   if (![width, height].every((n) => Number.isInteger(n) && n > 0)) {
     throw new Error(
       `pass ${index} has the size ${width}×${height}: a size is two whole numbers above 0`,
@@ -257,20 +312,22 @@ const run = (
   }
   const device = gpu();
   device.pushErrorScope("validation");
-  let pipeline = pipelines[index];
+  let { pipeline } = self;
   if (!pipeline) {
     stats.modules++;
     const module = device.createShaderModule({ code: kernel.wgsl });
-    pipeline = pipelines[index] = device.createComputePipeline({
+    pipeline = self.pipeline = device.createComputePipeline({
       layout: "auto",
       compute: { module, entryPoint: "main" },
     });
   }
 
-  // What this pass can bind, by the name the WGSL knows it under: the arrays
-  // it uploads and the ones the grids it captured point into, then the grids.
-  const arrays: Record<string, GPUBuffer> = {};
+  // What this pass can bind, by the name the WGSL knows it under: the grids it
+  // captured, the arrays only it reads, and the ones a later pass reads too
+  // (its own, and those the grids it captured point into).
   const grids: Record<string, GPUBuffer> = {};
+  const own: Record<string, GPUBuffer> = {};
+  const arrays: Record<string, Shared> = {};
   const values: Record<string, unknown> = {
     ...captures,
     // Read by the kernel only when its size is not known when compiling.
@@ -293,15 +350,20 @@ const run = (
         `${array.capture} is empty: a pass needs at least one item`,
       );
     }
-    arrays[array.global] = upload(array.layout, items);
+    const data = encode(array.layout, items);
+    if (self.shared.has(array.global)) {
+      arrays[array.global] = share(device, data);
+    } else {
+      own[array.global] = rewrite(device, self, array.global, data);
+    }
   }
 
-  const out = output(device, stride(kernel.output) * width * height);
+  const out = take(device, stride(kernel.output) * width * height);
   const entries: GPUBindGroupEntry[] = [
     { binding: 0, resource: { buffer: out } },
   ];
   kernel.bindings.forEach((global, i) => {
-    const buffer = grids[global] ?? arrays[global];
+    const buffer = grids[global] ?? own[global] ?? arrays[global]?.buffer;
     if (!buffer) {
       throw new Error(
         `pass ${index} reads ${global}, which no captured pass provides`,
@@ -310,9 +372,19 @@ const run = (
     entries.push({ binding: i + 1, resource: { buffer } });
   });
   if (kernel.values) {
+    const { layout, uniform } = kernel.values;
+    const usage = uniform ? GPUBufferUsage.UNIFORM : GPUBufferUsage.STORAGE;
     entries.push({
       binding: kernel.bindings.length + 1,
-      resource: { buffer: upload(kernel.values.layout, [values]) },
+      resource: {
+        buffer: rewrite(
+          device,
+          self,
+          "_values",
+          encode(layout, [values]),
+          usage,
+        ),
+      },
     });
   }
 
@@ -388,9 +460,19 @@ const run = (
 
 /** Called once by a compiled module, with what the compiler made of it. */
 export const register = (manifest: Manifest) => {
-  const pipelines: (GPUComputePipeline | undefined)[] = manifest.kernels.map(
-    () => undefined,
+  // What a pass binds that it neither uploaded nor captured as a grid is an
+  // array an earlier pass uploaded: the grids it reads point into it.
+  const shared = new Set(
+    manifest.kernels.flatMap(({ bindings, uploads, grids }) => {
+      const own = new Set([...uploads, ...grids].map(({ global }) => global));
+      return bindings.filter((global) => !own.has(global));
+    }),
   );
+  const passes = manifest.kernels.map((kernel): Pass => ({
+    kernel,
+    own: new Map(),
+    shared,
+  }));
   return {
     /** A closure: on the CPU, no code runs. It is what it captured, and which function it is. */
     closure: (
@@ -404,7 +486,7 @@ export const register = (manifest: Manifest) => {
       index: number,
       captures: Record<string, any>,
       size: readonly [number, number],
-    ) => run(manifest.kernels[index], pipelines, index, captures, size),
+    ) => run(passes[index], index, captures, size),
   };
 };
 /* eslint-enable @typescript-eslint/no-explicit-any */

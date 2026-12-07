@@ -382,5 +382,5 @@ The three things a path tracer leans on are there: random numbers from an object
 What a real version needs:
 
 - **Meshes.** A scene of triangles needs a tree over them, walked with a stack. Arrays of nodes and triangles cross as buffers, and a tuple could be the stack: none of it is tried.
-- **Textures.** A pass binds storage buffers only: a material cannot sample an image.
+- **Textures.** A pass binds buffers only: a material cannot sample an image.
 - **Closures that draw random numbers.** A closure cannot change what it is passed, so the sketch hands a material its two random numbers.

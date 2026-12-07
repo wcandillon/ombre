@@ -62,7 +62,7 @@ A scene is an array of such records. It can be logged, compared, or saved as JSO
 ### The runtime can be watched
 
 - `trace.passes`: when it is an array, every pass that runs is added to it, with its kernel, the grid it computed, and whether the GPU refused it. The playground sets it for each frame.
-- `stats` counts the shader modules created and the passes dispatched. The tests read it, to check that a new scene compiles nothing.
+- `stats` counts the shader modules created, the passes dispatched and the buffers created. The tests read it, to check that a new scene compiles nothing, and that a pass that runs again creates one buffer: its grid.
 - Awaiting a grid reads it back on the CPU. `values` holds each cell, decoded by its layout; `data` holds the raw floats when a cell is an `f32`, a `vec2f` or a `vec4f`.
 
 ```ts
