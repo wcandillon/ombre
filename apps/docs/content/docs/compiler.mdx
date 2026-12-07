@@ -15,12 +15,12 @@ The plugin calls the compiler when the bundler loads a program:
 ```ts
 // vite.config.ts
 import { defineConfig } from "vite";
-import { vite as retine } from "retine/unplugin";
+import { vite as retine } from "@wcandillon/retine/unplugin";
 
 export default defineConfig({ plugins: [retine()] });
 ```
 
-`retine/unplugin` has one export per bundler: `vite`, `rollup`, `rolldown`, `esbuild`, `webpack`, `rspack` and `farm`.
+`@wcandillon/retine/unplugin` has one export per bundler: `vite`, `rollup`, `rolldown`, `esbuild`, `webpack`, `rspack` and `farm`.
 The plugin runs before the others, which would strip the types the compiler reads.
 
 ### Which files are compiled
@@ -28,7 +28,7 @@ The plugin runs before the others, which would strip the types the compiler read
 A program is one file. The plugin compiles a file when:
 
 - it is named `*.gpu.ts` or `*.gpu.tsx`, or
-- it imports from `retine` and has a `"use gpu"` directive. The import is required: TypeGPU uses the same directive.
+- it imports from `@wcandillon/retine` and has a `"use gpu"` directive. The import is required: TypeGPU uses the same directive.
 
 The components and closures a program's passes run are declared in that file. Other modules import what it exports, and the plugin leaves them as they are.
 Files in `node_modules` are never compiled. `include` and `exclude` take regular expressions to narrow the search further:
@@ -111,7 +111,7 @@ With the plugin, the bundler reports them as it reports any error of the build.
 The plugin calls the compiler. It can also be called directly, in Node:
 
 ```ts
-import { compile } from "retine/compiler";
+import { compile } from "@wcandillon/retine/compiler";
 
 const { js, manifest } = compile("/path/to/scene.tsx");
 ```

@@ -22,7 +22,7 @@ import {
   type Grid,
   type Vec2,
   type Vec4,
-} from "retine";
+} from "@wcandillon/retine";
 
 // Peter de Jong's attractor. A point (x, y) goes to
 // (sin(a y) - cos(b x), sin(c x) - cos(d y)), again and again, and the picture

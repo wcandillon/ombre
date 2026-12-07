@@ -3,11 +3,11 @@
   "compilerOptions": {
     "types": ["@webgpu/types"],
     "jsx": "react-jsx",
-    "jsxImportSource": "retine",
+    "jsxImportSource": "@wcandillon/retine",
     "baseUrl": "../..",
     "paths": {
-      "retine": ["../../packages/retine/src/index.ts"],
-      "retine/jsx-runtime": ["../../packages/retine/src/jsx-runtime.ts"]
+      "@wcandillon/retine": ["../../packages/retine/src/index.ts"],
+      "@wcandillon/retine/jsx-runtime": ["../../packages/retine/src/jsx-runtime.ts"]
     }
   },
   "include": ["*.tsx"],

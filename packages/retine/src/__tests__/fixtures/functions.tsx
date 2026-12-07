@@ -2,7 +2,7 @@
 // type it is used as, that captured nothing. WGSL has no function pointers;
 // a closure is a kind and a switch on it.
 
-import { compute, length, vec4, type Vec2 } from "retine";
+import { compute, length, vec4, type Vec2 } from "@wcandillon/retine";
 type Shape = (p: Vec2) => number;
 const unit = (p: Vec2) => {
   "use gpu";

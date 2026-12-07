@@ -9,7 +9,7 @@ You write one program: part of it runs on the CPU, part of it on the GPU, and a 
 ## Install
 
 ```sh
-npm install retine
+npm install @wcandillon/retine
 ```
 
 ## A first program
@@ -30,7 +30,7 @@ import {
   vec4,
   type Vec2,
   type Vec4,
-} from "retine";
+} from "@wcandillon/retine";
 
 // A shape is a function of a position that returns a distance.
 // A shade is a function of a position that returns a color.
@@ -116,7 +116,7 @@ A program writes `p - c` on vectors. For that to type-check in your editor, use 
 { "devDependencies": { "typescript": "npm:tsover@^5.9.11" } }
 ```
 
-If the rest of your app uses React's JSX, start each program with `/** @jsxImportSource retine */`.
+If the rest of your app uses React's JSX, start each program with `/** @jsxImportSource @wcandillon/retine */`.
 
 ### The bundler plugin
 
@@ -125,7 +125,7 @@ The plugin compiles programs when your app is built:
 ```ts
 // vite.config.ts
 import { defineConfig } from "vite";
-import { vite as retine } from "retine/unplugin";
+import { vite as retine } from "@wcandillon/retine/unplugin";
 
 export default defineConfig({ plugins: [retine()] });
 ```
@@ -139,7 +139,7 @@ For a pass of colors, `data` holds them as floats, four per pixel, row by row:
 
 ```ts
 // main.ts
-import { configure } from "retine";
+import { configure } from "@wcandillon/retine";
 
 import { render } from "./hello";
 

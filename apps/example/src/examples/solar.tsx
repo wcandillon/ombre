@@ -12,7 +12,7 @@ import {
   vec3,
   vec4,
   type Vec3,
-} from "retine";
+} from "@wcandillon/retine";
 
 // Solar: a sun rising from a corner of the picture, over a grain that ripples.
 // A fork, by alph13, of a tweet-sized shader by XorDev.

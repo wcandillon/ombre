@@ -41,7 +41,7 @@ test("what a pass captured cannot be changed", () => {
   expect(
     refused(
       "captured",
-      `import { compute, vec4 } from "retine";
+      `import { compute, vec4 } from "@wcandillon/retine";
 interface State { n: number }
 const bump = (s: State) => {
   "use gpu";
@@ -62,7 +62,7 @@ test("a closure cannot change what it is passed", () => {
   expect(
     refused(
       "closure",
-      `import { compute, vec4, type Vec2 } from "retine";
+      `import { compute, vec4, type Vec2 } from "@wcandillon/retine";
 type Shape = (p: Vec2) => number;
 const moved = ({ d }: { d: number }): Shape => (p) => {
   "use gpu";

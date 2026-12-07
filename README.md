@@ -8,7 +8,7 @@ This project was born from writing the ["WebGPU for Two Computers"](https://wcan
 **[Documentation](https://wcandillon.github.io/retine/)** · **[Playground](https://wcandillon.github.io/retine/examples/hello-world)**
 
 ```sh
-npm install retine
+npm install @wcandillon/retine
 ```
 
 ## Two boundaries, one syntax each
@@ -81,7 +81,7 @@ The bundler plugin compiles programs when your app is built, with Vite, Rollup, 
 ```ts
 // vite.config.ts
 import { defineConfig } from "vite";
-import { vite as retine } from "retine/unplugin";
+import { vite as retine } from "@wcandillon/retine/unplugin";
 
 export default defineConfig({ plugins: [retine()] });
 ```
@@ -89,12 +89,12 @@ export default defineConfig({ plugins: [retine()] });
 A program is one file, and the plugin compiles a file when:
 
 - it is named `*.gpu.ts` or `*.gpu.tsx`, or
-- it imports from `retine` and has a `"use gpu"` directive. The import is required because TypeGPU uses the same directive.
+- it imports from `@wcandillon/retine` and has a `"use gpu"` directive. The import is required because TypeGPU uses the same directive.
 
 Everything a program's passes run (its components and closures) is declared in that file. Other modules import what it exports and stay untouched.
 
 For `p - c` to type-check in your editor, use tsover as your TypeScript (`"typescript": "npm:tsover@^5.9.11"`).
-If the rest of your app uses React's JSX, start a program with `/** @jsxImportSource retine */`.
+If the rest of your app uses React's JSX, start a program with `/** @jsxImportSource @wcandillon/retine */`.
 
 See [Hello World](https://wcandillon.github.io/retine/docs/hello-world) for giving the runtime its device, and a first program.
 

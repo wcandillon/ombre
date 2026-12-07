@@ -21,7 +21,7 @@
     "incremental": true,
     "paths": {
       "@/*": ["./*"],
-      "retine": ["../../packages/retine/src/index.ts"]
+      "@wcandillon/retine": ["../../packages/retine/src/index.ts"]
     },
     "plugins": [
       {

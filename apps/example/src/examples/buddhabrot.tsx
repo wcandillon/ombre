@@ -21,7 +21,7 @@ import {
   type Vec2,
   type Vec3,
   type Vec4,
-} from "retine";
+} from "@wcandillon/retine";
 
 // The Buddhabrot: every point c whose orbit z -> z² + c escapes leaves a trace
 // of every point its orbit went through. Short orbits are white, long ones

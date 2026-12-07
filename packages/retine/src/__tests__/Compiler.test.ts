@@ -62,7 +62,7 @@ describe("the size of a pass", () => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(
       file,
-      `import { compute, useCompute, vec4 } from "retine";
+      `import { compute, useCompute, vec4 } from "@wcandillon/retine";
 export const fill = (width: number, height: number) =>
   compute([width, height], (cell) => {
     "use gpu";
@@ -97,7 +97,7 @@ describe("names", () => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(
       file,
-      `import { compute, mod, vec2, vec4, type Vec2 } from "retine";
+      `import { compute, mod, vec2, vec4, type Vec2 } from "@wcandillon/retine";
 type Shape = (p: Vec2) => number;
 interface Item {
   shape: Shape;
@@ -152,7 +152,7 @@ describe("what is refused", () => {
     expect(() =>
       compileText(
         "refused.tsx",
-        `import { compute, vec4 } from "retine";
+        `import { compute, vec4 } from "@wcandillon/retine";
 export const bad = () =>
   compute([2, 2], () => {
     "use gpu";
@@ -168,7 +168,7 @@ export const bad = () =>
     expect(() =>
       compileText(
         "mistyped.tsx",
-        `import { compute, length, vec4 } from "retine";
+        `import { compute, length, vec4 } from "@wcandillon/retine";
 export const bad = () =>
   compute([2, 2], () => {
     "use gpu";

@@ -19,3 +19,6 @@ install-state.gz
 # A failed image snapshot leaves these next to the baseline
 *.test.png
 *.diff.png
+
+# Copied from the root before packing (see prepack)
+packages/retine/README.md

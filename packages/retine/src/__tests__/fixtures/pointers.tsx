@@ -2,7 +2,7 @@
 // the fields of its parameter changes its caller's object. On the GPU, that
 // parameter is a pointer.
 
-import { compute, u32, vec2, vec4, type Vec2 } from "retine";
+import { compute, u32, vec2, vec4, type Vec2 } from "@wcandillon/retine";
 
 interface Random {
   seed: u32;

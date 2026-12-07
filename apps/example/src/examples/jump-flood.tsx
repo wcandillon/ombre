@@ -12,7 +12,7 @@ import {
   vec4,
   type Grid,
   type Vec3,
-} from "retine";
+} from "@wcandillon/retine";
 
 // Jump flooding: for every cell, the nearest of a set of points, in a few
 // passes instead of one loop over all the points per cell.

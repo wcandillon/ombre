@@ -15,9 +15,9 @@
     "@codemirror/view": "^6.44.2",
     "@uiw/codemirror-theme-github": "^4.25.4",
     "@uiw/react-codemirror": "^4.23.6",
+    "@wcandillon/retine": "workspace:*",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0",
-    "retine": "workspace:*"
+    "react-dom": "^19.0.0"
   },
   "devDependencies": {
     "@types/node": "^22.13.9",

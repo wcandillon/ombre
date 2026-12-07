@@ -19,8 +19,8 @@
     "baseUrl": ".",
     "paths": {
       "@/*": ["./src/*"],
-      "retine": ["../../packages/retine/src/index.ts"],
-      "retine/jsx-runtime": ["../../packages/retine/src/jsx-runtime.ts"]
+      "@wcandillon/retine": ["../../packages/retine/src/index.ts"],
+      "@wcandillon/retine/jsx-runtime": ["../../packages/retine/src/jsx-runtime.ts"]
     }
   },
   "include": ["src", "*.config.ts"],

@@ -20,7 +20,7 @@ import {
   vec4,
   type Vec2,
   type Vec3,
-} from "retine";
+} from "@wcandillon/retine";
 
 // A solid is a function of a point in space that returns a distance.
 type Solid = (p: Vec3) => number;

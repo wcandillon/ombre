@@ -117,7 +117,7 @@ export function Iris({ size = 512, alt }: { size?: number; alt: string }) {
         return;
       }
       const [retine, program] = await Promise.all([
-        import("retine"),
+        import("@wcandillon/retine"),
         import("@/generated/iris"),
       ]);
       retine.configure({ device });

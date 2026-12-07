@@ -71,7 +71,7 @@ return _mapped1[u32(_cell.x)];
 TypeScript's standard library types `map` as returning an array, even on a tuple: `points.map(...)` would be a `Vec2[]`, of unknown length.
 Rétine declares a better type for it: on a tuple, `map` returns a tuple of the same length.
 This changes types only, and only for tuples. JavaScript's `map` already returns as many items as it is given, and an array still maps to an array.
-The declaration is global, so it also applies to the CPU code of an app that imports `retine`.
+The declaration is global, so it also applies to the CPU code of an app that imports `@wcandillon/retine`.
 
 ### filter
 
@@ -132,7 +132,7 @@ Past its capacity, a view drops the rest: a tile that 17 drawings touch would mi
 Give the result a `List` type to choose how many it holds:
 
 ```tsx
-import { type List } from "retine";
+import { type List } from "@wcandillon/retine";
 
 const tiled: List<Drawing, 64> = drawings.filter(({ shape }) => touches(shape, tile));
 ```

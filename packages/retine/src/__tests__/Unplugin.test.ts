@@ -26,7 +26,7 @@ const plugin = () => {
 
 describe("which files are programs", () => {
   test("a script that imports the language and has a directive", () => {
-    const code = 'import { vec2 } from "retine";\nconst f = () => {\n  "use gpu";\n};';
+    const code = 'import { vec2 } from "@wcandillon/retine";\nconst f = () => {\n  "use gpu";\n};';
     expect(isProgram("/app/scene.tsx", code)).toBe(true);
   });
 
@@ -36,7 +36,7 @@ describe("which files are programs", () => {
   });
 
   test("importing the language alone is not enough", () => {
-    expect(isProgram("/app/types.ts", 'import type { Vec2 } from "retine";')).toBe(false);
+    expect(isProgram("/app/types.ts", 'import type { Vec2 } from "@wcandillon/retine";')).toBe(false);
   });
 
   test("a file named *.gpu.tsx always is", () => {
@@ -85,10 +85,10 @@ describe("the plugin", () => {
     const dir = path.resolve(".retine/unplugin");
     fs.mkdirSync(dir, { recursive: true });
     const types = path.join(dir, "types.ts");
-    fs.writeFileSync(types, 'import type { Vec2 } from "retine";\nexport type Shape = (p: Vec2) => number;\n');
+    fs.writeFileSync(types, 'import type { Vec2 } from "@wcandillon/retine";\nexport type Shape = (p: Vec2) => number;\n');
     const program = path.join(dir, "program.gpu.ts");
     const code = [
-      'import { compute, length, vec2, type Vec2 } from "retine";',
+      'import { compute, length, vec2, type Vec2 } from "@wcandillon/retine";',
       'import type { Shape } from "./types";',
       "const circle = ({ c, r }: { c: Vec2; r: number }): Shape => (p) => {",
       '  "use gpu";',
@@ -115,7 +115,7 @@ describe("the plugin", () => {
 
   test("reports what the compiler refuses, with where", () => {
     const { transform } = plugin();
-    const code = 'import { compute } from "retine";\nexport const f = () => compute([4, 4], 1 as never);';
+    const code = 'import { compute } from "@wcandillon/retine";\nexport const f = () => compute([4, 4], 1 as never);';
     expect(() => transform(code, path.resolve("src/__tests__/fixtures/broken.gpu.ts"))).toThrow(
       /broken\.gpu\.ts:2:\d+ compute takes its kernel as a function/,
     );

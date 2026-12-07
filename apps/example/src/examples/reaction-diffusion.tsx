@@ -17,7 +17,7 @@ import {
   vec4,
   type Grid,
   type Vec2,
-} from "retine";
+} from "@wcandillon/retine";
 
 // Gray-Scott reaction-diffusion: two chemicals, A and B, that diffuse and
 // react. A cell holds their concentrations as (a, b).

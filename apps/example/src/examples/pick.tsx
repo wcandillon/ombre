@@ -10,7 +10,7 @@ import {
   vec4,
   type Vec2,
   type Vec4,
-} from "retine";
+} from "@wcandillon/retine";
 
 type Shape = (p: Vec2) => number;
 type Shade = (uv: Vec2) => Vec4;

@@ -24,7 +24,7 @@ import {
   vec4,
   type Vec2,
   type Vec3,
-} from "retine";
+} from "@wcandillon/retine";
 
 // Raymarching primitives: twenty-two solids on a checkered floor, each one a
 // distance function, lit by a sun and a sky, with soft shadows and ambient

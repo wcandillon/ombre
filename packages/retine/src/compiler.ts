@@ -26,7 +26,7 @@ import {
 } from "./layout";
 
 /** The module a program imports the language from. */
-export const MODULE = "retine";
+export const MODULE = "@wcandillon/retine";
 /** How many items a filtered array can hold, unless a `List` type says otherwise. More are dropped. */
 export const CAPACITY = 16;
 

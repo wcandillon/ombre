@@ -58,7 +58,7 @@ test("a tuple whose items differ is refused", () => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(
     file,
-    `import { compute, vec4, type Vec2 } from "retine";
+    `import { compute, vec4, type Vec2 } from "@wcandillon/retine";
 export const bad = (pair: [number, Vec2]) =>
   compute([1, 1], () => {
     "use gpu";

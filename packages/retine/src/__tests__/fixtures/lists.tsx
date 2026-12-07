@@ -3,7 +3,7 @@
 // An array filters to a view of its buffer, as many indices as its List type
 // holds, and a view maps to that many items.
 
-import { compute, length, vec4, type List, type Vec2 } from "retine";
+import { compute, length, vec4, type List, type Vec2 } from "@wcandillon/retine";
 
 interface Ball {
   center: Vec2;

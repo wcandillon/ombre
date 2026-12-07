@@ -9,7 +9,7 @@ import {
   type List,
   type Vec2,
   type Vec4,
-} from "retine";
+} from "@wcandillon/retine";
 
 // A shape is a function of a position that returns a distance; a shade returns a color.
 type Shape = (p: Vec2) => number;

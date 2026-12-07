@@ -21,7 +21,7 @@ import {
   type Vec2,
   type Vec3,
   type Vec4,
-} from "retine";
+} from "@wcandillon/retine";
 
 // Infinite Pong: six balls on a board, a color each. A ball moves freely over
 // the cells of its color. A cell of another color is a wall: the ball bounces

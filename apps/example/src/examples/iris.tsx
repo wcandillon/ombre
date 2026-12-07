@@ -11,7 +11,7 @@ import {
   vec3,
   vec4,
   type Vec2,
-} from "retine";
+} from "@wcandillon/retine";
 
 // Iris: rétine is French for retina. An eye that follows the pointer.
 //

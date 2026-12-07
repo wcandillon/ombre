@@ -39,9 +39,9 @@ The tests compile programs and run them on a real GPU, in Node, through Dawn (th
 Pictures are compared to PNG baselines in `packages/retine/snapshots`.
 
 ```sh
-yarn workspace retine test
-UPDATE_SNAPSHOT=1 yarn workspace retine test   # rewrite the baselines
-DAWN_DUMP=1 yarn workspace retine test         # print every shader as the driver gets it
+yarn workspace @wcandillon/retine test
+UPDATE_SNAPSHOT=1 yarn workspace @wcandillon/retine test   # rewrite the baselines
+DAWN_DUMP=1 yarn workspace @wcandillon/retine test         # print every shader as the driver gets it
 ```
 
 When a picture differs, the test leaves a `.test.png` and a `.diff.png` next to the baseline.

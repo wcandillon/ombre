@@ -10,7 +10,7 @@ import {
   vec2,
   vec4,
   type Vec2,
-} from "retine";
+} from "@wcandillon/retine";
 
 // --- Objects ------------------------------------------------------------------
 

@@ -2,7 +2,7 @@
 // captures one, a kernel captures some, a struct holds one, and a kernel
 // returns one.
 
-import { compute, length, min, vec2, vec4, type Vec2, type Vec3 } from "retine";
+import { compute, length, min, vec2, vec4, type Vec2, type Vec3 } from "@wcandillon/retine";
 
 type Shape = (p: Vec2) => number;
 

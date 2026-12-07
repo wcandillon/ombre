@@ -75,7 +75,7 @@ test("map on a whole array is refused", () => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(
     file,
-    `import { compute } from "retine";
+    `import { compute } from "@wcandillon/retine";
 export const bad = (radii: number[]) =>
   compute([1, 1], () => {
     "use gpu";
