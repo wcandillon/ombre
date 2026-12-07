@@ -85,8 +85,16 @@ const presenter = (device: GPUDevice, canvas: HTMLCanvasElement) => {
   };
 };
 
-/** The most pixels across: the flower is large, and has no detail finer than this. */
-const MOST = 1600;
+/**
+ * The most pixels across. The flower grows with the width of the page, and a
+ * pixel costs little: a few discs. Past this, it is drawn smaller and scaled.
+ * The device may allow less: see `largest`.
+ */
+const MOST = 3200;
+
+/** The side of the largest square whose colors, a vec4f each, fit in one storage buffer. */
+const largest = (device: GPUDevice) =>
+  Math.floor(Math.sqrt(device.limits.maxStorageBufferBindingSize / 16));
 
 export function Flower({ className = "" }: { className?: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -100,10 +108,11 @@ export function Flower({ className = "" }: { className?: string }) {
     let stopped = false;
     let frame = 0;
     let frames = 0;
+    let most = MOST;
     // The canvas is a square: its side, in device pixels.
     const measure = () =>
       Math.min(
-        MOST,
+        most,
         Math.round(
           target.getBoundingClientRect().width *
             Math.min(window.devicePixelRatio, 2),
@@ -116,6 +125,7 @@ export function Flower({ className = "" }: { className?: string }) {
       if (!device || stopped) {
         return;
       }
+      most = Math.min(MOST, largest(device));
       const [retine, program] = await Promise.all([
         import("@wcandillon/retine"),
         import("@/generated/hero"),

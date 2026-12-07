@@ -11,9 +11,11 @@ export default function HomePage() {
     <main className="relative flex min-h-[calc(100svh-3.5rem)] flex-1 flex-col overflow-hidden">
       {/*
         A flower, a Rétine program, cut in half by the edge of the page: the
-        right edge on a wide screen, the bottom one on a narrow one.
+        right edge on a wide screen, the bottom one on a narrow one. On a wide
+        screen its size follows the width of the page, so the wider the page,
+        the more the top and bottom of the flower are cut too.
       */}
-      <Flower className="absolute bottom-0 left-1/2 w-[130vw] max-w-[44rem] -translate-x-1/2 translate-y-1/2 md:top-1/2 md:right-0 md:bottom-auto md:left-auto md:w-auto md:max-w-none md:h-[min(115svh,68rem)] md:translate-x-1/2 md:-translate-y-1/2" />
+      <Flower className="absolute bottom-0 left-1/2 w-[130vw] max-w-[44rem] -translate-x-1/2 translate-y-1/2 md:top-1/2 md:right-0 md:bottom-auto md:left-auto md:w-[66vw] md:max-w-none md:translate-x-1/2 md:-translate-y-1/2" />
       <section className="relative mx-auto flex w-full max-w-6xl flex-1 flex-col items-center justify-center gap-6 px-6 pt-16 pb-[min(70vw,24rem)] text-center md:items-start md:py-24 md:text-left">
         <h1 className="font-display text-7xl font-semibold tracking-tight sm:text-8xl md:text-9xl">
           {appName}
