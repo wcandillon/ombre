@@ -19,28 +19,109 @@ The compiler needs to know about each crossing statically, so each one has its o
 The first boundary is marked by the `"use gpu"` directive: it tells the compiler that a function runs on the GPU.
 The second boundary is marked by JSX: an element such as `<Drawings drawings={tiled} />` is a function and its props, invoked in the next GPU pass.
 
-In the example below, which compiles to a completely self-contained GPU program, `circle` is made on the CPU and called on the GPU, and `Tile` hands what it kept to the next pass:
+The program below draws a flower. It compiles to a completely self-contained GPU program: `flower` is made on the CPU and called on the GPU, and the pass renders the element `<Drawings />`, once per pixel.
+
+<img src="apps/docs/public/images/examples/hello.png" alt="A pink flower of eight petals, with a yellow heart, on paper" width="480" />
 
 ```tsx
-// The props are bound on the CPU, the position on the GPU.
+// hello.tsx
+import {
+  atan2,
+  color,
+  compute,
+  cos,
+  length,
+  max,
+  mix,
+  round,
+  saturate,
+  sin,
+  useCompute,
+  vec2,
+  type Vec2,
+  type Vec4,
+} from "@wcandillon/retine";
+
+// A shape is a function of a position that returns a distance: negative inside.
+// A shade is a function of a position that returns a color.
+type Shape = (p: Vec2) => number;
+type Shade = (p: Vec2) => Vec4;
+
+interface Drawing {
+  shape: Shape;
+  shade: Shade;
+}
+
+// Closures: the props are bound on the CPU, the position on the GPU.
+
+/** `petals` petals around `c`, `r` long, turned by `turn`. A petal is what two discs share. */
+const flower = ({ c, r, petals, turn }: { c: Vec2; r: number; petals: number; turn: number }): Shape => (p) => {
+  "use gpu";
+  // The point, turned onto the nearest petal: y runs along it.
+  const q = (p - c) / r;
+  const slice = (2 * Math.PI) / petals;
+  const a = atan2(q.x, -q.y) - turn;
+  const b = a - slice * round(a / slice);
+  const petal = length(q) * vec2(sin(b), cos(b));
+  return r * max(length(petal - vec2(-0.32, 0.5)) - 0.6, length(petal - vec2(0.32, 0.5)) - 0.6);
+};
+
 const circle = ({ c, r }: { c: Vec2; r: number }): Shape => (p) => {
   "use gpu";
   return length(p - c) - r;
 };
 
-// Pass one, per tile: keep the drawings that touch the tile.
-const Tile = ({ tile, drawings }: { tile: Vec2; drawings: Drawing[] }) => {
+/** From `inner` at `c` to `outer` at `r` from it. */
+const radial = ({ c, r, inner, outer }: { c: Vec2; r: number; inner: Vec4; outer: Vec4 }): Shade => (p) => {
   "use gpu";
-  const tiled = drawings.filter(({ shape }) => touches(shape, tile));
-  return <Drawings drawings={tiled} />;
+  return mix(inner, outer, saturate(length(p - c) / r));
 };
 
-const drawings = [{
-  shape: circle({ c: vec2(128, 128), r: 64 }),
-  shade: gradient(["cyan", "magenta", "yellow"]),
-}];
+const solid = ({ color }: { color: Vec4 }): Shade => () => {
+  "use gpu";
+  return color;
+};
 
-const tiles = compute([16, 16], (tile) => <Tile tile={tile} drawings={drawings} />);
+// A component: it runs once per pixel, in the pass that renders it.
+const Drawings = ({ drawings, paper }: { drawings: Drawing[]; paper: Vec4 }) => {
+  "use gpu";
+  const { p } = useCompute();
+  let dst = paper;
+  for (const { shape, shade } of drawings) {
+    dst = mix(dst, shade(p), saturate(0.5 - shape(p)));
+  }
+  return dst;
+};
+
+// Called on the CPU. The scene is data.
+export const render = () => {
+  const c = vec2(128, 128);
+  const drawings: Drawing[] = [
+    {
+      shape: flower({ c, r: 110, petals: 8, turn: 0 }),
+      shade: radial({ c, r: 110, inner: color("#ff3399"), outer: color("#ff9ad5") }),
+    },
+    {
+      shape: circle({ c, r: 25 }),
+      shade: solid({ color: color("#ffc200") }),
+    },
+  ];
+  const paper = color("#efeee8");
+  return compute([256, 256], () => <Drawings drawings={drawings} paper={paper} />);
+};
+```
+
+An element can also cross to the next pass. Here `Tile` runs once per tile, and hands the drawings that touch it to the pass that draws the pixels:
+
+```tsx
+// Pass one, per tile: keep the drawings that touch the tile.
+const Tile = ({ tile, drawings, paper }: { tile: Vec2; drawings: Drawing[]; paper: Vec4 }) => {
+  "use gpu";
+  const tiled = drawings.filter(({ shape }) => touches(shape, tile));
+  return <Drawings drawings={tiled} paper={paper} />;
+};
+
+const tiles = compute([16, 16], (tile) => <Tile tile={tile} drawings={drawings} paper={paper} />);
 // Pass two, per pixel: render what its tile kept.
 const image = await compute([256, 256], (p) => {
   "use gpu";
@@ -48,16 +129,17 @@ const image = await compute([256, 256], (p) => {
 });
 ```
 
-Read it as one function, partially applied at each boundary: `circle(props)(p)` across the CPU and the GPU, and `Drawings(props)(p)` across passes.
+Read it as one function, partially applied at each boundary: `flower(props)(p)` across the CPU and the GPU, and `Drawings(props)(p)` across passes.
 The [Hello World](https://wcandillon.github.io/retine/examples/hello-world) example in the playground shows the generated WGSL and JavaScript next to the program.
+From there, the [examples](https://wcandillon.github.io/retine/examples/flowers) build on each other with more flowers: shading, tiling, and state that stays on the GPU.
 
 ## How it works
 
 Rétine's compiler reads your module with TypeScript's type checker and splits it in two: JavaScript for the CPU, and one WGSL module per pass for the GPU.
 In the [playground](https://wcandillon.github.io/retine/examples/hello-world) you can see various examples of programs and what they compile to.
 
-On the CPU, a closure becomes the record of what it captured. Calling `circle` runs none of its body: it returns `{ $closure: 1, captures: { c, r } }`.
-When a pass runs, that record is written into a buffer. On the GPU, `shape(p)` switches on its kind and calls the body of `circle` with `c` and `r`.
+On the CPU, a closure becomes the record of what it captured. Calling `flower` runs none of its body: it returns `{ $closure: 1, captures: { c, r, petals, turn } }`.
+When a pass runs, that record is written into a buffer. On the GPU, `shape(p)` switches on its kind and calls the body of `flower` with `c`, `r`, `petals` and `turn`.
 
 Rétine's shaders are compiled ahead of time, so they cannot be recompiled at runtime. If you need runtime compilation, [let us know](https://github.com/wcandillon/retine/issues).
 

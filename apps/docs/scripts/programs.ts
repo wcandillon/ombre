@@ -2,17 +2,19 @@
 // TypeScript's type checker, so it runs here, in Node, and not in the page.
 // Each program is written to generated/<id>.js, with the types of its
 // `render` next to it. It imports the language as `@wcandillon/retine`, which
-// next.config.mjs resolves to the package's sources.
+// next.config.mjs resolves to the package's sources. The modules a program
+// imports from the playground are pasted into it, as the playground does.
 
 import fs from "fs";
 import path from "path";
 
 import { compile } from "../../../packages/retine/src/compiler";
+import { inline } from "../../../packages/retine/src/inline";
 
-/** The examples of the playground (apps/example) that pages run. */
-const PROGRAMS = ["iris"];
+/** The programs of programs/ that pages run. */
+const PROGRAMS = ["hero"];
 
-const examples = path.resolve(__dirname, "../../example/src/examples");
+const programs = path.resolve(__dirname, "../programs");
 const out = path.resolve(__dirname, "../generated");
 
 const TYPES = `export declare const render: (context: {
@@ -27,8 +29,10 @@ const TYPES = `export declare const render: (context: {
 
 fs.mkdirSync(out, { recursive: true });
 for (const id of PROGRAMS) {
-  const { js } = compile(path.join(examples, `${id}.tsx`), {
+  const file = path.join(programs, `${id}.tsx`);
+  const { js } = compile(file, {
     runtime: "@wcandillon/retine",
+    source: inline(file),
   });
   fs.writeFileSync(path.join(out, `${id}.js`), js);
   fs.writeFileSync(path.join(out, `${id}.d.ts`), TYPES);

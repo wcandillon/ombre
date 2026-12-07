@@ -9,29 +9,39 @@ The outer one runs on the CPU. The inner one is marked `"use gpu"` and runs on t
 ```tsx
 type Shape = (p: Vec2) => number;
 
-const circle = ({ c, r }: { c: Vec2; r: number }): Shape => (p) => {
+/** `petals` petals around `c`, `r` long, turned by `turn`. A petal is what two discs share. */
+const flower = ({ c, r, petals, turn }: { c: Vec2; r: number; petals: number; turn: number }): Shape => (p) => {
   "use gpu";
-  return length(p - c) - r;
+  // The point, turned onto the nearest petal: y runs along it.
+  const q = (p - c) / r;
+  const slice = (2 * Math.PI) / petals;
+  const a = atan2(q.x, -q.y) - turn;
+  const b = a - slice * round(a / slice);
+  const petal = length(q) * vec2(sin(b), cos(b));
+  return r * max(length(petal - vec2(-0.32, 0.5)) - 0.6, length(petal - vec2(0.32, 0.5)) - 0.6);
 };
 ```
 
-Two parameter lists, two computers: `{ c, r }` is bound on the CPU, `p` on the GPU.
+Two parameter lists, two computers: `{ c, r, petals, turn }` is bound on the CPU, `p` on the GPU.
+
+The closures on this page are the ones of [Hello World](./hello-world.mdx#a-first-program), in its order: `flower`, `circle`, `radial` and `solid`.
+What follows is what the compiler made of that program.
 
 ## What crosses
 
 Code cannot be sent to a GPU: a pipeline is compiled before anything runs.
 So a closure crosses as two things: which function it is, and what it captured.
 
-On the CPU, calling `circle` runs none of your code. The compiler replaced the inner function:
+On the CPU, calling `flower` runs none of your code. The compiler replaced the inner function:
 
 ```js
-const circle = ({ c, r }) => __gpu.closure(1, { c, r });
+const flower = ({ c, r, petals, turn }) => __gpu.closure(1, { c, r, petals, turn });
 ```
 
 What it returns is a record, plain data:
 
 ```js
-{ $closure: 1, captures: { c: { x: 128, y: 128 }, r: 64 } }
+{ $closure: 1, captures: { c: { x: 128, y: 128 }, r: 110, petals: 8, turn: 0 } }
 ```
 
 On the GPU, the same closure is a struct, and its body takes what it captured as a parameter:
@@ -40,27 +50,33 @@ On the GPU, the same closure is a struct, and its body takes what it captured as
 struct Shape_1 {
   c: vec2f,
   r: f32,
+  petals: f32,
+  turn: f32,
 }
 
 fn Shape_1_call(_env: Shape_1, _p0: vec2f, _ctx: Ctx) -> f32 {
-  return (length((_p0 - _env.c)) - _env.r);
+  let q = ((_p0 - _env.c) / _env.r);
+  let slice = ((2.0 * 3.141592653589793) / _env.petals);
+  let a = (atan2(q.x, (-q.y)) - _env.turn);
+  let b = (a - (slice * round((a / slice))));
+  let petal = (length(q) * vec2f(sin(b), cos(b)));
+  return (_env.r * max((length((petal - vec2f((-0.32), 0.5))) - 0.6), (length((petal - vec2f(0.32, 0.5))) - 0.6)));
 }
 ```
 
-The layout of that struct comes from the types in your program: `{ c: Vec2; r: number }` is written once.
+The layout of that struct comes from the types in your program: `{ c: Vec2; r: number; petals: number; turn: number }` is written once.
 
 ## Function pointers
 
 WGSL has no function pointers: a shader cannot hold the address of a function and call it.
 A closure is how Rétine gets the same thing: which function (its kind), and a `switch` on it where it is called.
 
-A value of type `Shape` can be any shape:
+A value of type `Shape` can be any shape. The heart of the flower is one too:
 
 ```tsx
-const box = ({ c, half }: { c: Vec2; half: Vec2 }): Shape => (p) => {
+const circle = ({ c, r }: { c: Vec2; r: number }): Shape => (p) => {
   "use gpu";
-  const q = abs(p - c) - half;
-  return max(q.x, q.y);
+  return length(p - c) - r;
 };
 ```
 
@@ -76,11 +92,11 @@ struct Shape {
 
 struct Shape_2 {
   c: vec2f,
-  half: vec2f,
+  r: f32,
 }
 ```
 
-WGSL has no unions either, so the kinds do not overlap: a `Shape` is as large as all its kinds together, 40 bytes here.
+WGSL has no unions either, so the kinds do not overlap: a `Shape` is as large as all its kinds together, 48 bytes here.
 A value fills the fields of its own kind, and leaves the others at zero.
 
 In your program you just write `shape(p)`. It is a `switch` on the kind, and each case calls the body of one closure, with its captures as a parameter:
@@ -98,7 +114,8 @@ fn call_Shape(c: Shape, a0: vec2f, _ctx: Ctx) -> f32 {
 Kind 0 is no function at all: calling it returns zero.
 
 The set of functions a value can be is known when compiling. A call costs a `switch`, not an indirect jump.
-New props are data. A new kind of shape is a new case, so a new shader.
+New props are data: a flower of twelve petals is the same shader as a flower of eight.
+A new kind of shape is a new case, so a new shader.
 
 ## From the record to the struct
 
@@ -108,12 +125,14 @@ The [manifest](./manifest.mdx#the-manifest) says which kind of `Shape` a `$closu
 | Offset | Holds | WGSL | Size |
 | --- | --- | --- | --- |
 | 0 | Which kind | `u32` | 4 |
-| 8 | `c`, if a circle | `vec2f` | 8 |
-| 16 | `r`, if a circle | `f32` | 4 |
-| 24 | `c`, if a box | `vec2f` | 8 |
-| 32 | `half`, if a box | `vec2f` | 8 |
+| 8 | `c`, if a flower | `vec2f` | 8 |
+| 16 | `r`, if a flower | `f32` | 4 |
+| 20 | `petals`, if a flower | `f32` | 4 |
+| 24 | `turn`, if a flower | `f32` | 4 |
+| 32 | `c`, if a circle | `vec2f` | 8 |
+| 40 | `r`, if a circle | `f32` | 4 |
 
-To write a circle, the runtime writes 1 at offset 0, `c` at 8 and `r` at 16. The bytes of the box stay at zero.
+To write a flower, the runtime writes 1 at offset 0, `c` at 8, `r` at 16, `petals` at 20 and `turn` at 24. The bytes of the circle stay at zero.
 
 ## Functions as values
 
@@ -126,7 +145,8 @@ const unit = (p: Vec2) => {
   return length(p) - 1;
 };
 
-const drawings = [unit, circle({ c: vec2(128, 128), r: 64 })]; // two kinds of Shape
+// On the CPU: two kinds of Shape.
+const shapes: Shape[] = [unit, flower({ c: vec2(128, 128), r: 110, petals: 8, turn: 0 })];
 ```
 
 ```wgsl
@@ -136,7 +156,7 @@ struct Shape_3 {
 ```
 
 WGSL has no empty struct, hence `_pad`.
-On the CPU, `unit` crosses as `{ $closure: 4, captures: {} }`. `$closure` counts across the module, a kind across one type: on the GPU, this is kind 3 of `Shape`.
+Declared after the four closures of Hello World, `unit` crosses on the CPU as `{ $closure: 5, captures: {} }`. `$closure` counts across the module, a kind across one type: on the GPU, this is kind 3 of `Shape`.
 It can also be given to a variable on the GPU: `const shape: Shape = unit;`.
 
 ## A drawing, byte by byte
@@ -144,11 +164,17 @@ It can also be given to a variable on the GPU: `const shape: Shape = unit;`.
 Closures are values. Put them in objects and arrays:
 
 ```tsx
-type Shade = (uv: Vec2) => Vec4;
+type Shade = (p: Vec2) => Vec4;
 
-const gradient = ({ start, end }: { start: Vec4; end: Vec4 }): Shade => (uv) => {
+/** From `inner` at `c` to `outer` at `r` from it. */
+const radial = ({ c, r, inner, outer }: { c: Vec2; r: number; inner: Vec4; outer: Vec4 }): Shade => (p) => {
   "use gpu";
-  return mix(start, end, uv.x);
+  return mix(inner, outer, saturate(length(p - c) / r));
+};
+
+const solid = ({ color }: { color: Vec4 }): Shade => () => {
+  "use gpu";
+  return color;
 };
 
 interface Drawing {
@@ -156,28 +182,44 @@ interface Drawing {
   shade: Shade;
 }
 
-const drawings: Drawing[] = [
-  {
-    shape: circle({ c: vec2(128, 128), r: 64 }),
-    shade: gradient({ start: CYAN, end: MAGENTA }),
-  },
-];
+export const render = () => {
+  const c = vec2(128, 128);
+  const drawings: Drawing[] = [
+    {
+      shape: flower({ c, r: 110, petals: 8, turn: 0 }),
+      shade: radial({ c, r: 110, inner: color("#ff3399"), outer: color("#ff9ad5") }),
+    },
+    {
+      shape: circle({ c, r: 25 }),
+      shade: solid({ color: color("#ffc200") }),
+    },
+  ];
+  const paper = color("#efeee8");
+  return compute([256, 256], () => <Drawings drawings={drawings} paper={paper} />);
+};
 ```
 
-With `circle` and `box` as the kinds of `Shape`, and `gradient` as the only kind of `Shade`, this is one item of `drawings` in its buffer:
+With `flower` and `circle` as the kinds of `Shape`, and `radial` and `solid` as the kinds of `Shade`, this is one item of `drawings` in its buffer:
 
 | Offset | Holds | WGSL | Size |
 | --- | --- | --- | --- |
 | 0 | `shape`: which kind | `u32` | 4 |
-| 8 | `c`, if a circle | `vec2f` | 8 |
-| 16 | `r`, if a circle | `f32` | 4 |
-| 24 | `c`, if a box | `vec2f` | 8 |
-| 32 | `half`, if a box | `vec2f` | 8 |
+| 8 | `c`, if a flower | `vec2f` | 8 |
+| 16 | `r`, if a flower | `f32` | 4 |
+| 20 | `petals`, if a flower | `f32` | 4 |
+| 24 | `turn`, if a flower | `f32` | 4 |
+| 32 | `c`, if a circle | `vec2f` | 8 |
+| 40 | `r`, if a circle | `f32` | 4 |
 | 48 | `shade`: which kind | `u32` | 4 |
-| 64 | `start` of the gradient | `vec4f` | 16 |
-| 80 | `end` of the gradient | `vec4f` | 16 |
+| 64 | `inner`, if radial | `vec4f` | 16 |
+| 80 | `outer`, if radial | `vec4f` | 16 |
+| 96 | `c`, if radial | `vec2f` | 8 |
+| 104 | `r`, if radial | `f32` | 4 |
+| 112 | `color`, if solid | `vec4f` | 16 |
 
-A `Drawing` takes 96 bytes. `shade` starts at 48 and not 40: it holds a `vec4f`, so it is aligned on 16.
+A `Drawing` takes 128 bytes, and both items of `drawings` take as many.
+The captures of `radial` start at 64 and not 52: they begin with a `vec4f`, aligned on 16.
+A closure's captures are in the order its body reads them: `inner` and `outer`, then `c` and `r`.
 
 When a pass captures `drawings`, the array is uploaded as it is at that moment.
 Changing it afterwards changes nothing on the GPU.
@@ -190,4 +232,5 @@ Changing it afterwards changes nothing on the GPU.
 - Not an array, for now.
 
 Constants of the module are not captured: they are known when compiling, and pasted into the shader.
+That is why `drawings` and its colors are made in `render`, on the CPU: a module constant cannot call `color`, nor hold closures.
 [Types](./types.mdx) has the layout of each.

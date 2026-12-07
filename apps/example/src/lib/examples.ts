@@ -1,19 +1,12 @@
-import blackHole from "../examples/black-hole.tsx?raw";
-import buddhabrot from "../examples/buddhabrot.tsx?raw";
-import coneMarch from "../examples/cone-march.tsx?raw";
-import deJong from "../examples/de-jong.tsx?raw";
-import film from "../examples/film.tsx?raw";
-import fluid from "../examples/fluid.tsx?raw";
-import ghostedO from "../examples/ghosted-o.tsx?raw";
+import echoes from "../examples/echoes.tsx?raw";
+import flowers from "../examples/flowers.tsx?raw";
+import fourFlowers from "../examples/four-flowers.tsx?raw";
+import garden from "../examples/garden.tsx?raw";
 import hello from "../examples/hello.tsx?raw";
-import infinitePong from "../examples/infinite-pong.tsx?raw";
-import iris from "../examples/iris.tsx?raw";
-import jumpFlood from "../examples/jump-flood.tsx?raw";
-import pick from "../examples/pick.tsx?raw";
-import primitives from "../examples/primitives.tsx?raw";
-import reactionDiffusion from "../examples/reaction-diffusion.tsx?raw";
-import solar from "../examples/solar.tsx?raw";
-import tiles from "../examples/tiles.tsx?raw";
+import meadow from "../examples/meadow.tsx?raw";
+import misprint from "../examples/misprint.tsx?raw";
+import pond from "../examples/pond.tsx?raw";
+import stickers from "../examples/stickers.tsx?raw";
 
 import { slug } from "./links";
 
@@ -28,102 +21,65 @@ export interface Example {
   source: string;
 }
 
+/**
+ * The modules examples import, by the name they import them with. Rétine has
+ * no imports yet: the compiler is handed the module pasted into the program.
+ */
+export const modules: Record<string, string> = { "./flowers": flowers };
+
+/** The modules a program imports: their names and their text. */
+export const importsOf = (source: string) =>
+  Object.entries(modules).filter(([name]) => source.includes(`from "${name}"`));
+
+// Each one adds a feature to the one before.
 export const examples: Example[] = [
   {
     id: "hello",
     name: "Hello World",
-    title: "A closure, in one pass",
+    title: "One flower: a closure, in one pass",
     source: hello,
   },
   {
-    id: "tiles",
-    name: "Tiles",
-    title: "Two passes: tiles, then pixels",
-    source: tiles,
+    id: "four-flowers",
+    name: "Flowers",
+    title: "Flowers: shapes combined like numbers",
+    source: fourFlowers,
   },
   {
-    id: "pick",
-    name: "Pick",
-    title: "A tile picks its component",
-    source: pick,
+    id: "misprint",
+    name: "Misprint",
+    title: "Misprint: four inks that multiply",
+    source: misprint,
   },
   {
-    id: "cone-march",
-    name: "Cone marching",
-    title: "Ray marching in two passes: a cone per tile",
-    source: coneMarch,
+    id: "echoes",
+    name: "Echoes",
+    title: "Echoes: one distance, many bands",
+    source: echoes,
   },
   {
-    id: "reaction-diffusion",
-    name: "Reaction-diffusion",
-    title: "Reaction-diffusion: sixteen passes per frame",
-    source: reactionDiffusion,
+    id: "stickers",
+    name: "Stickers",
+    title: "Stickers: one shape, grown, shrunk and moved",
+    source: stickers,
   },
   {
-    id: "jump-flood",
-    name: "Jump flooding",
-    title: "Jump flooding: nine passes, one kernel",
-    source: jumpFlood,
+    id: "garden",
+    name: "Garden",
+    title: "Garden: four kinds of closures, one array",
+    source: garden,
   },
   {
-    id: "fluid",
-    name: "Fluid",
-    title: "Fluid: twenty-five passes per frame",
-    source: fluid,
+    id: "meadow",
+    name: "Meadow",
+    title: "Meadow: two passes, a tile keeps what reaches it",
+    source: meadow,
   },
   {
-    id: "film",
-    name: "Film membranes",
-    title: "Film membranes: 4096 particles, drag to orbit",
-    source: film,
-  },
-  {
-    id: "solar",
-    name: "Solar",
-    title: "Solar: a glow over noise, in one pass",
-    source: solar,
-  },
-  {
-    id: "ghosted-o",
-    name: "Ghosted O",
-    title: "Ghosted O: a ring blurred in closed form",
-    source: ghostedO,
-  },
-  {
-    id: "primitives",
-    name: "Primitives",
-    title: "Primitives: twenty-two solids, shadows and occlusion",
-    source: primitives,
-  },
-  {
-    id: "buddhabrot",
-    name: "Buddhabrot",
-    title: "Buddhabrot: orbits sorted by pixel, no atomics",
-    source: buddhabrot,
-  },
-  {
-    id: "black-hole",
-    name: "Black hole",
-    title: "Black hole: particles in curved space, drag to orbit",
-    source: blackHole,
-  },
-  {
-    id: "de-jong",
-    name: "De Jong attractor",
-    title: "De Jong attractor: half a million strokes, sorted by tile",
-    source: deJong,
-  },
-  {
-    id: "infinite-pong",
-    name: "Infinite Pong",
-    title: "Infinite Pong: six balls claim a board, three passes per frame",
-    source: infinitePong,
-  },
-  {
-    id: "iris",
-    name: "Iris",
-    title: "Iris: an eye that follows the pointer, in one pass",
-    source: iris,
+    id: "pond",
+    name: "Pond",
+    title: "Pond: the water stays on the GPU, press to ripple",
+    source: pond,
   },
 ];
 

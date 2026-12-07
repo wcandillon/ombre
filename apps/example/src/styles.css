@@ -44,6 +44,11 @@ aside {
 }
 
 .brand strong {
+  font-family: "Fraunces Variable", ui-serif, Georgia, serif;
+  font-variation-settings:
+    "SOFT" 100,
+    "WONK" 1;
+  font-size: 1.25rem;
   font-weight: 600;
   color: #000;
 }

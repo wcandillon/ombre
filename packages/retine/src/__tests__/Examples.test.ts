@@ -6,21 +6,13 @@ import { contextAt, load, toImage } from "./setup/Programs";
 // picture is the one after that many steps.
 const EXAMPLES: [id: string, frames: number][] = [
   ["hello", 1],
-  ["tiles", 30],
-  ["pick", 1],
-  ["cone-march", 1],
-  ["reaction-diffusion", 120],
-  ["jump-flood", 1],
-  ["fluid", 90],
-  ["film", 60],
-  ["solar", 1],
-  ["ghosted-o", 19],
-  ["primitives", 1],
-  ["buddhabrot", 30],
-  ["black-hole", 600],
-  ["de-jong", 12],
-  ["infinite-pong", 600],
-  ["iris", 1],
+  ["four-flowers", 1],
+  ["misprint", 1],
+  ["echoes", 1],
+  ["stickers", 1],
+  ["garden", 1],
+  ["meadow", 1],
+  ["pond", 120],
 ];
 
 test.each(EXAMPLES)("%s", async (id, frames) => {
@@ -32,5 +24,4 @@ test.each(EXAMPLES)("%s", async (id, frames) => {
   // One pass, or an object of passes: the first one is the picture.
   const image = typeof out.then === "function" ? out : Object.values(out)[0];
   await checkImageData(toImage(await image), `snapshots/examples/${id}.png`);
-  // Black hole plays 600 frames: it takes longer than the 5 seconds of a test.
 }, 120_000);

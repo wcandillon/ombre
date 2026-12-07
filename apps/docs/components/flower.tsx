@@ -5,11 +5,12 @@ import { useEffect, useRef, useState } from "react";
 import { basePath } from "@/lib/shared";
 
 /**
- * Runs the Iris example of the playground on a canvas: its CPU half, compiled
- * by scripts/programs.ts, is called every frame, and the colors its pass
- * computed are drawn from the GPU buffer, without reading them back. The eye
- * follows the pointer anywhere on the page. Without WebGPU, or until the
- * program runs, the picture of it stays in its place.
+ * The flower of the home page, a Rétine program (programs/hero.tsx) running on
+ * a canvas: its CPU half, compiled by scripts/programs.ts, is called every
+ * frame, and the colors its pass computed are drawn from the GPU buffer,
+ * without reading them back. Its colors are premultiplied: what the flower
+ * does not cover is transparent, and the page shows through. Without WebGPU,
+ * or until the program runs, a picture of it stays in its place.
  */
 
 /** What `render` returns: a pass, which knows the buffer it computed into. */
@@ -19,7 +20,7 @@ interface Grid {
   buffer?: GPUBuffer;
 }
 
-// Draws a grid of vec4 colors, one fragment per cell, as the playground does.
+// Draws a grid of premultiplied vec4 colors, one fragment per cell.
 const PRESENT = /* wgsl */ `
 @group(0) @binding(0) var<storage, read> colors: array<vec4f>;
 @group(0) @binding(1) var<uniform> size: vec2u;
@@ -33,14 +34,14 @@ fn vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
 @fragment
 fn fragment(@builtin(position) at: vec4f) -> @location(0) vec4f {
   let cell = vec2u(at.xy);
-  return vec4f(saturate(colors[cell.y * size.x + cell.x].rgb), 1.0);
+  return saturate(colors[cell.y * size.x + cell.x]);
 }
 `;
 
 const presenter = (device: GPUDevice, canvas: HTMLCanvasElement) => {
   const context = canvas.getContext("webgpu")!;
   const format = navigator.gpu.getPreferredCanvasFormat();
-  context.configure({ device, format, alphaMode: "opaque" });
+  context.configure({ device, format, alphaMode: "premultiplied" });
   const module = device.createShaderModule({ code: PRESENT });
   const pipeline = device.createRenderPipeline({
     layout: "auto",
@@ -63,7 +64,7 @@ const presenter = (device: GPUDevice, canvas: HTMLCanvasElement) => {
           view: context.getCurrentTexture().createView(),
           loadOp: "clear",
           storeOp: "store",
-          clearValue: { r: 0, g: 0, b: 0, a: 1 },
+          clearValue: { r: 0, g: 0, b: 0, a: 0 },
         },
       ],
     });
@@ -84,7 +85,10 @@ const presenter = (device: GPUDevice, canvas: HTMLCanvasElement) => {
   };
 };
 
-export function Iris({ size = 512, alt }: { size?: number; alt: string }) {
+/** The most pixels across: the flower is large, and has no detail finer than this. */
+const MOST = 1600;
+
+export function Flower({ className = "" }: { className?: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [running, setRunning] = useState(false);
 
@@ -96,21 +100,15 @@ export function Iris({ size = 512, alt }: { size?: number; alt: string }) {
     let stopped = false;
     let frame = 0;
     let frames = 0;
-    // The pointer, in units of the scene: the canvas is a square, 1080 high.
-    const mouse = { x: 0, y: 0, down: false };
-    const move = (event: PointerEvent) => {
-      const box = target.getBoundingClientRect();
-      mouse.x = ((event.clientX - box.left) * 1080) / box.width;
-      mouse.y = ((event.clientY - box.top) * 1080) / box.height;
-    };
-    const press = (down: boolean) => () => {
-      mouse.down = down;
-    };
-    const down = press(true);
-    const up = press(false);
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerdown", down);
-    window.addEventListener("pointerup", up);
+    // The canvas is a square: its side, in device pixels.
+    const measure = () =>
+      Math.min(
+        MOST,
+        Math.round(
+          target.getBoundingClientRect().width *
+            Math.min(window.devicePixelRatio, 2),
+        ),
+      );
 
     (async () => {
       const adapter = await navigator.gpu.requestAdapter();
@@ -120,11 +118,9 @@ export function Iris({ size = 512, alt }: { size?: number; alt: string }) {
       }
       const [retine, program] = await Promise.all([
         import("@wcandillon/retine"),
-        import("@/generated/iris"),
+        import("@/generated/hero"),
       ]);
       retine.configure({ device });
-      target.width = size;
-      target.height = size;
       const present = presenter(device, target);
       const still = window.matchMedia("(prefers-reduced-motion: reduce)");
       const start = performance.now();
@@ -132,52 +128,52 @@ export function Iris({ size = 512, alt }: { size?: number; alt: string }) {
         if (stopped) {
           return;
         }
-        const time = still.matches ? 0 : (performance.now() - start) / 1000;
-        present(
-          program.render({
-            time,
-            frame: frames++,
-            mouse,
-            width: size,
-            height: size,
-            scale: size / 1080,
-          }) as Grid,
-        );
-        await device.queue.onSubmittedWorkDone();
-        setRunning(true);
+        const side = measure();
+        if (side > 0) {
+          if (target.width !== side) {
+            target.width = side;
+            target.height = side;
+          }
+          const time = still.matches ? 0 : (performance.now() - start) / 1000;
+          present(
+            program.render({
+              time,
+              frame: frames++,
+              mouse: { x: 0, y: 0, down: false },
+              width: side,
+              height: side,
+              scale: side / 1080,
+            }) as Grid,
+          );
+          await device.queue.onSubmittedWorkDone();
+          setRunning(true);
+        }
         frame = requestAnimationFrame(draw);
       };
       await draw();
     })().catch((error: unknown) => {
       // The page keeps the picture.
-      console.info("The iris is not running:", error);
+      console.info("The flower is not running:", error);
     });
 
     return () => {
       stopped = true;
       cancelAnimationFrame(frame);
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerdown", down);
-      window.removeEventListener("pointerup", up);
     };
-  }, [size]);
+  }, []);
 
   return (
-    // The black around the iris fades into the page.
     <div
-      className="relative aspect-square w-full"
-      style={{
-        maskImage: "radial-gradient(closest-side, #000 84%, transparent 93%)",
-      }}
+      aria-hidden="true"
+      className={`pointer-events-none aspect-square ${className}`}
     >
       <img
-        src={`${basePath}/images/iris.png`}
-        alt={alt}
+        src={`${basePath}/images/hero.png`}
+        alt=""
         className={`absolute inset-0 h-full w-full transition-opacity duration-700 ${running ? "opacity-0" : "opacity-100"}`}
       />
       <canvas
         ref={canvas}
-        aria-hidden="true"
         className={`absolute inset-0 h-full w-full transition-opacity duration-700 ${running ? "opacity-100" : "opacity-0"}`}
       />
     </div>

@@ -5,7 +5,7 @@ export function ProgramSplit() {
   return (
     <Figure
       viewBox="0 0 760 290"
-      label="One module, scene.tsx, holds CPU code, use gpu functions and compute calls. The compiler, run when the app is built, splits it in two: a CPU half in JavaScript, where a closure is the record of what it captured, and a GPU half, the manifest, with the WGSL and the layouts of each pass. The runtime writes the captures following the layouts and dispatches the passes on a GPUDevice."
+      label="One module, meadow.tsx, holds CPU code, use gpu functions and compute calls. The compiler, run when the app is built, splits it in two: a CPU half in JavaScript, where a closure is the record of what it captured, and a GPU half, the manifest, with the WGSL and the layouts of each pass. The runtime writes the captures following the layouts and dispatches the passes on a GPUDevice."
       caption="Today. The compiler runs once, when the app is built. What runs afterwards is plain JavaScript, plain WGSL and JSON."
     >
       {/* Column headers */}
@@ -25,7 +25,7 @@ export function ProgramSplit() {
       {/* The module */}
       <Box x={16} y={36} w={170} h={238} />
       <text className="rd-t rd-m" x={30} y={60}>
-        scene.tsx
+        meadow.tsx
       </text>
       <text className="rd-s" x={30} y={77}>
         one module
@@ -35,7 +35,7 @@ export function ProgramSplit() {
         CPU code
       </text>
       <text className="rd-m" x={40} y={130}>
-        circle({"{ c, r }"})
+        flower({"{ c, r }"})
       </text>
       <Box x={28} y={152} w={146} h={50} tone="gpu" />
       <text className="rd-t" x={40} y={173}>

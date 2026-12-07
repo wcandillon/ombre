@@ -7,20 +7,20 @@ A pass is one compute pipeline.
 For each pass of a module, the compiler writes its WGSL, and a description of every buffer it binds.
 Together they are the manifest: all the runtime knows of a program.
 
-This page follows the two passes of a [tiled picture](./components.mdx#a-tile-can-pick-its-component):
+This page follows the two passes of [a tiled picture](./components.mdx#a-tile-can-pick-its-component):
 
 ```tsx
-const Tile = ({ tile, drawings }: { tile: Vec2; drawings: Drawing[] }) => {
+const Tile = ({ tile, drawings, grass }: { tile: Vec2; drawings: Drawing[]; grass: Vec4 }) => {
   "use gpu";
-  const tiled = drawings.filter(({ shape }) => touches(shape, tile));
+  const tiled: List<Drawing, 32> = drawings.filter(({ shape }) => touches(shape, tile));
   if (tiled.length === 0) {
-    return <Background />;
+    return <Grass grass={grass} />;
   }
-  return <Drawings drawings={tiled} />;
+  return <Drawings drawings={tiled} grass={grass} />;
 };
 
-const tiles = compute([16, 16], (tile) => <Tile tile={tile} drawings={drawings} />);
-const image = compute([256, 256], (p) => {
+const tiles = compute([60, 34], (tile) => <Tile tile={tile} drawings={drawings} grass={grass} />);
+const image = compute([960, 540], (p) => {
   "use gpu";
   return tiles.at(p / 16);
 });
@@ -43,7 +43,7 @@ fn kernel(_cell: vec2f, _ctx: Ctx) -> Element2 {
 
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id: vec3u) {
-  let _size = vec2u(256u, 256u);
+  let _size = vec2u(960u, 540u);
   if (id.x >= _size.x || id.y >= _size.y) {
     return;
   }
@@ -109,8 +109,9 @@ A GPU allows 8 storage buffers in a compute shader, so the compiler refuses a pa
 ### The size of a pass
 
 The size of a pass is two whole numbers, computed on the CPU when it runs.
-When they are known when compiling, as `[256, 256]` is, they are pasted into the shader: `vec2u(256u, 256u)` above.
-Otherwise the size is one more field of `Values`, and one shader serves every size:
+When they are known when compiling, as `[960, 540]` is, they are pasted into the shader: `vec2u(960u, 540u)` above.
+Otherwise the size is one more field of `Values`, and one shader serves every size.
+In [Meadow](https://wcandillon.github.io/retine/examples/meadow), the picture is as large as the canvas:
 
 ```wgsl
 struct Values {
@@ -139,34 +140,35 @@ struct Element2 {
 }
 
 struct Element2_1 {
-  _pad: u32,
+  grass: vec4f,
 }
 
 struct Element2_2 {
-  drawings: View,
+  drawings: View32,
+  grass: vec4f,
 }
 ```
 
 Each function that returns elements has an element type of its own (`Element1`, `Element2`...), with a kind for each component it can return.
-Here, a tile keeps 76 bytes: the kind, nothing for `Background`, and a view for `Drawings`.
+Here, a tile keeps 192 bytes: the kind, the color of `Grass`, then a view of up to 32 drawings and the color of `Drawings`.
 
 JSX becomes a call that fills the fields of its kind. This is `Tile`, in the first pass:
 
 ```wgsl
 fn Tile(_props: Element1_1, _ctx: Ctx) -> Element2 {
-  var _view1: View;
+  var _view1: View32;
   for (var _i2 = 0u; _i2 < arrayLength(&pass0_drawings); _i2++) {
     let _at3 = _i2;
     let _item4 = pass0_drawings[_at3];
-    if (touches(_item4.shape, _props.tile, _ctx) && _view1.count < 16u) {
+    if (touches(_item4.shape, _props.tile, _ctx) && _view1.count < 32u) {
       _view1.items[_view1.count] = _at3;
       _view1.count += 1u;
     }
   }
   if ((f32(_view1.count) == 0.0)) {
-    return Element2_make1(Element2_1(0u));
+    return Element2_make1(Element2_1(_props.grass));
   }
-  return Element2_make2(Element2_2(_view1));
+  return Element2_make2(Element2_2(_view1, _props.grass));
 }
 
 fn Element2_make2(props: Element2_2) -> Element2 {
@@ -182,7 +184,7 @@ Rendering an element is a `switch` on its kind, which calls the component with i
 ```wgsl
 fn Element2_render(e: Element2, _ctx: Ctx) -> vec4f {
   switch e.kind {
-    case 1u: { return Background(e.k1, _ctx); }
+    case 1u: { return Grass(e.k1, _ctx); }
     case 2u: { return Drawings(e.k2, _ctx); }
     default: { return vec4f(); }
   }
@@ -198,8 +200,8 @@ The manifest has an entry per pass. This is the one of the second pass, without 
 ```json
 {
   "wgsl": "...",
-  "width": 256,
-  "height": 256,
+  "width": 960,
+  "height": 540,
   "output": { "t": "vec4f", "size": 16, "align": 16 },
   "uploads": [],
   "grids": [{ "capture": "tiles", "global": "grid_tiles" }],
@@ -216,17 +218,19 @@ The manifest has an entry per pass. This is the one of the second pass, without 
 - `bindings` are the buffers to bind after the output, in order. `Values` comes last.
 - `values` is the layout of `Values`, and whether it is a uniform buffer.
 
-A layout is plain JSON. This is `Shape`, as the runtime gets it:
+A layout is plain JSON. This is `Shape`, as the runtime gets it: the flower, then the circle.
 
 ```json
-{ "t": "union", "size": 40, "align": 8, "kinds": [
-  { "id": 1, "closure": 1, "offset": 8, "layout": { "t": "struct", "size": 16, "align": 8, "fields": [
+{ "t": "union", "size": 48, "align": 8, "kinds": [
+  { "id": 1, "closure": 1, "offset": 8, "layout": { "t": "struct", "size": 24, "align": 8, "fields": [
+    { "name": "c", "offset": 0, "layout": { "t": "vec2f", "size": 8, "align": 8 } },
+    { "name": "r", "offset": 8, "layout": { "t": "f32", "size": 4, "align": 4 } },
+    { "name": "petals", "offset": 12, "layout": { "t": "f32", "size": 4, "align": 4 } },
+    { "name": "turn", "offset": 16, "layout": { "t": "f32", "size": 4, "align": 4 } }
+  ] } },
+  { "id": 2, "closure": 2, "offset": 32, "layout": { "t": "struct", "size": 16, "align": 8, "fields": [
     { "name": "c", "offset": 0, "layout": { "t": "vec2f", "size": 8, "align": 8 } },
     { "name": "r", "offset": 8, "layout": { "t": "f32", "size": 4, "align": 4 } }
-  ] } },
-  { "id": 2, "closure": 2, "offset": 24, "layout": { "t": "struct", "size": 16, "align": 8, "fields": [
-    { "name": "c", "offset": 0, "layout": { "t": "vec2f", "size": 8, "align": 8 } },
-    { "name": "half", "offset": 8, "layout": { "t": "vec2f", "size": 8, "align": 8 } }
   ] } }
 ] }
 ```

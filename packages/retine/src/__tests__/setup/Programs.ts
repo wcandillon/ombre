@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 
 import { compile } from "../../compiler";
+import { inline } from "../../inline";
 import type { RenderContext } from "../../context";
 import type { Manifest } from "../../layout";
 
@@ -20,10 +21,12 @@ export interface Tile {
 
 /**
  * Compiles a program and loads its CPU half. `file` is relative to the
- * package. Both halves are written to .retine/, to be read when a test fails.
+ * package. A module it imports from next to it is inlined, as the playground
+ * does. Both halves are written to .retine/, to be read when a test fails.
  */
 export const load = async (file: string) => {
-  const { js, manifest } = compile(path.resolve(".", file));
+  const at = path.resolve(".", file);
+  const { js, manifest } = compile(at, { source: inline(at) });
   const out = path.resolve(".retine", path.basename(file).replace(/\.tsx?$/, ".mjs"));
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, js);

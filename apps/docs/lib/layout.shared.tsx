@@ -5,7 +5,9 @@ import { appName, playgroundUrl } from "./shared";
 export function baseOptions(): BaseLayoutProps {
   return {
     nav: {
-      title: <span className="font-semibold">{appName}</span>,
+      title: (
+        <span className="font-display text-lg font-semibold">{appName}</span>
+      ),
       url: "/",
     },
     links: [

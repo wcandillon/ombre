@@ -35,7 +35,8 @@ What the compiler does to a module, and what each type becomes, is in the docume
 ## The tests
 
 The tests compile programs and run them on a real GPU, in Node, through Dawn (the [`webgpu`](https://www.npmjs.com/package/webgpu) package).
-`src/__tests__/fixtures` holds programs written for the tests; every example of the playground runs too.
+`src/__tests__/fixtures` holds programs written for the tests.
+`Examples.test.ts` runs every example of the playground. `Programs.test.ts` runs larger programs that are not examples (ray marching, fluids, reaction-diffusion, splatting...), kept in `src/__tests__/programs`.
 Pictures are compared to PNG baselines in `packages/retine/snapshots`.
 
 ```sh
@@ -52,9 +53,21 @@ Both halves of every compiled program are written to `packages/retine/.retine/`,
 1. Write it in `apps/example/src/examples/<id>.tsx`, exporting `render({ time, frame, mouse, width, height, scale })`: see [A playground program](apps/docs/content/docs/hello-world.mdx#a-playground-program).
 2. List it in `apps/example/src/lib/examples.ts`: its name gives its link.
 3. Add it to `src/__tests__/Examples.test.ts`, and run the tests with `UPDATE_SNAPSHOT=1`.
+4. For a picture of it in the documentation, add it to `src/__tests__/Docs.test.ts` too.
+
+An example can import functions from `./flowers` (`apps/example/src/examples/flowers.tsx`), which the playground shows in a tab of its own.
+A program is one module, so that import is a trick: `packages/retine/src/inline.ts` pastes the module at the end of the program before it is compiled, in the playground and in the tests.
+A top-level name cannot be declared in both.
 
 ## The site
 
 The documentation and the playground are deployed as one static site on GitHub Pages.
-The playground compiles its examples with the build. The home page of the documentation runs the Iris example: `scripts/programs.ts` compiles it before Next builds the site.
-The pictures of its three cards are copies of test baselines, in `apps/docs/public/images/examples`.
+The playground compiles its examples with the build. The home page of the documentation runs the flower of `apps/docs/programs/hero.tsx`: `apps/docs/scripts/programs.ts` compiles it, through `inline.ts`, before Next builds the site.
+Until it runs, or without WebGPU, the page shows `apps/docs/public/images/hero.png`.
+
+That picture, and the pictures of the examples in `apps/docs/public/images/examples`, are baselines of `src/__tests__/Docs.test.ts`.
+When a change to a program changes its picture, write them again:
+
+```sh
+UPDATE_SNAPSHOT=1 yarn workspace @wcandillon/retine test Docs
+```

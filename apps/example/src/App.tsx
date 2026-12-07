@@ -4,7 +4,13 @@ import CodeMirror from "@uiw/react-codemirror";
 import type { Mouse } from "@wcandillon/retine";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 
-import { examples, linked, linkTo, type Example } from "./lib/examples";
+import {
+  examples,
+  importsOf,
+  linked,
+  linkTo,
+  type Example,
+} from "./lib/examples";
 import {
   compileSource,
   loadProgram,
@@ -168,6 +174,11 @@ export const App = () => {
             "const __gpu = __register(/* the passes */);",
           ),
         },
+        // What the program imports, which the compiler was handed pasted in.
+        ...importsOf(source).map(([name, code]) => ({
+          title: `${name.slice(2)}.tsx`,
+          code,
+        })),
       ]
     : [];
 

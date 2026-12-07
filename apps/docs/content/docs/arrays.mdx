@@ -37,9 +37,9 @@ A tuple type is also written `Tuple<T, 3>`, and `tuple(a, b, c)` makes a tuple: 
 What `filter` returns can be filtered, mapped and reduced in turn: each step knows how many items it can hold.
 
 ```tsx
-const big = radii.filter((r) => r > 1);
-const doubled = big.map((r) => r * 2);
-const total = doubled.reduce((sum, r) => sum + r, 0);
+const large = sizes.filter((r) => r > 100);
+const hearts = large.map((r) => r * 0.22);
+const total = hearts.reduce((sum, r) => sum + r, 0);
 ```
 
 The function given to each method is an arrow function that is one expression.
@@ -51,26 +51,27 @@ There is no `find`: it could find nothing, and the GPU has no `undefined`.
 
 ### map
 
-`map` on a tuple is a tuple of the same length:
+`map` on a tuple is a tuple of the same length.
+Here the hearts of three flowers drift, each one further than the last:
 
 ```tsx
-const moved = (points: [Vec2, Vec2, Vec2], by: number) =>
+const drift = (hearts: [Vec2, Vec2, Vec2], wind: number) =>
   compute([3, 1], (cell) => {
     "use gpu";
-    const shifted = points.map((p, i) => p * by + i);
-    return shifted[cell.x];
+    const moved = hearts.map((c, i) => c + wind * i);
+    return moved[cell.x];
   });
 ```
 
 ```wgsl
 var _mapped1: array<vec2f, 3>;
 for (var _i2 = 0u; _i2 < 3u; _i2++) {
-  _mapped1[_i2] = ((_values.points[_i2] * _values.by) + f32(_i2));
+  _mapped1[_i2] = (_values.hearts[_i2] + (_values.wind * f32(_i2)));
 }
 return _mapped1[u32(_cell.x)];
 ```
 
-TypeScript's standard library types `map` as returning an array, even on a tuple: `points.map(...)` would be a `Vec2[]`, of unknown length.
+TypeScript's standard library types `map` as returning an array, even on a tuple: `hearts.map(...)` would be a `Vec2[]`, of unknown length.
 Rétine declares a better type for it: on a tuple, `map` returns a tuple of the same length.
 This changes types only, and only for tuples. JavaScript's `map` already returns as many items as it is given, and an array still maps to an array.
 The declaration is global, so it also applies to the CPU code of an app that imports `@wcandillon/retine`.
@@ -81,10 +82,10 @@ The declaration is global, so it also applies to the CPU code of an app that imp
 It cannot keep more than the tuple holds, so nothing is ever dropped:
 
 ```tsx
-const near = (points: [Vec2, Vec2, Vec2, Vec2], radius: number) =>
+const near = (hearts: [Vec2, Vec2, Vec2, Vec2], radius: number) =>
   compute([1, 1], () => {
     "use gpu";
-    return points.filter((p) => length(p) < radius);
+    return hearts.filter((c) => length(c) < radius);
   });
 ```
 
@@ -96,8 +97,8 @@ struct List_vec2f_4 {
 
 var _kept1: List_vec2f_4;
 for (var _i2 = 0u; _i2 < 4u; _i2++) {
-  if ((length(_values.points[_i2]) < _values.radius) && _kept1.count < 4u) {
-    _kept1.items[_kept1.count] = _values.points[_i2];
+  if ((length(_values.hearts[_i2]) < _values.radius) && _kept1.count < 4u) {
+    _kept1.items[_kept1.count] = _values.hearts[_i2];
     _kept1.count += 1u;
   }
 }
@@ -131,33 +132,33 @@ A view is small and has a fixed size, so it can be a prop of an element and trav
 ### Choosing the capacity
 
 Past its capacity, a view drops the rest: a tile that 17 drawings touch would miss one.
-Give the result a `List` type to choose how many it holds:
+Give the result a `List` type to choose how many it holds, as [Meadow](https://wcandillon.github.io/retine/examples/meadow) does:
 
 ```tsx
 import { type List } from "@wcandillon/retine";
 
-const tiled: List<Drawing, 64> = drawings.filter(({ shape }) => touches(shape, tile));
+const tiled: List<Drawing, 32> = drawings.filter(({ shape }) => touches(shape, tile));
 ```
 
 ```wgsl
-struct View64 {
+struct View32 {
   count: u32,
-  items: array<u32, 64>,
+  items: array<u32, 32>,
 }
 ```
 
 The capacity is a trade.
-Too small, and items are dropped. Too large, and every cell that holds a view pays for it: a view of 64 takes 260 bytes, in each of the tiles.
+Too small, and items are dropped. Too large, and every cell that holds a view pays for it: a view of 32 takes 132 bytes, in each of the tiles.
 
-On the CPU, a `List<Drawing, 64>` is an array, and any array can be given for one.
+On the CPU, a `List<Drawing, 32>` is an array, and any array can be given for one.
 
 ### map on a view
 
 What a view kept can be mapped. The new items are held in place, as many as the view can hold:
 
 ```tsx
-const small: List<Ball, 2> = balls.filter((ball) => ball.radius < 10);
-return small.map((ball) => ball.center); // up to two Vec2
+const small: List<Lily, 2> = lilies.filter((lily) => lily.size < 100);
+return small.map((lily) => lily.at); // up to two Vec2
 ```
 
 ### map on an array
@@ -165,17 +166,17 @@ return small.map((ball) => ball.center); // up to two Vec2
 `map` on a whole array is refused when compiling:
 
 ```
-scene.tsx:12:12 map on an array would make a new buffer: a pass makes one, with compute
+hearts.tsx:6:17 map on an array would make a new buffer: a pass makes one, with compute
 ```
 
 An array as long as another one is a new buffer, and on the GPU, buffers are made by passes.
-A pass with one cell per item is that `map`:
+A pass with one cell per item is that `map`, here the radius of each flower's heart:
 
 ```tsx
-const doubled = (radii: number[]) =>
-  compute([radii.length, 1], (cell) => {
+const hearts = (sizes: number[]) =>
+  compute([sizes.length, 1], (cell) => {
     "use gpu";
-    return radii[cell.x] * 2;
+    return sizes[cell.x] * 0.22;
   });
 ```
 

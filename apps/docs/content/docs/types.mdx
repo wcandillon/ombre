@@ -23,55 +23,55 @@ The rest is plain TypeScript: the types you already write, which this page maps 
 
 ## How it works
 
-Take a material. It is a TypeScript type:
+Take a bloom: how large it is, its color, and how many petals it has. It is a TypeScript type:
 
 ```tsx
-interface Material {
-  roughness: number;
-  albedo: Vec3;
-  id: u32;
+interface Bloom {
+  size: number;
+  color: Vec3;
+  petals: u32;
 }
 ```
 
 The compiler turns it into a WGSL struct, with the same fields in the same order:
 
 ```wgsl
-struct Material {
-  roughness: f32,
-  albedo: vec3f,
-  id: u32,
+struct Bloom {
+  size: f32,
+  color: vec3f,
+  petals: u32,
 }
 ```
 
 ### Making one
 
-In Rétine, a material is the object you write.
+In Rétine, a bloom is the object you write.
 A pass that uses it captures it, and the runtime writes it into a buffer when the pass runs:
 
 ```tsx
-const material: Material = { roughness: 0.5, albedo: vec3(1, 0, 0), id: 3 };
+const bloom: Bloom = { size: 0.5, color: vec3(1, 0.2, 0.6), petals: 8 };
 
 const image = compute([256, 256], () => {
   "use gpu";
-  return vec4(material.albedo * (1 - material.roughness), 1);
+  return vec4(bloom.color * (1 - bloom.size), 1);
 });
 ```
 
 With WebGPU alone, you write the struct above yourself, with the binding the shader reads it from:
 
 ```wgsl
-@group(0) @binding(1) var<storage, read> material: Material;
+@group(0) @binding(1) var<storage, read> bloom: Bloom;
 ```
 
-Then you write the same material a second time, in JavaScript, byte by byte, and bind the buffer it lands in:
+Then you write the same bloom a second time, in JavaScript, byte by byte, and bind the buffer it lands in:
 
 ```js
 const view = new DataView(new ArrayBuffer(32));
-view.setFloat32(0, 0.5, true); // roughness
-view.setFloat32(16, 1, true); // albedo: 16, not 4, a vec3f is aligned on 16
-view.setFloat32(20, 0, true);
-view.setFloat32(24, 0, true);
-view.setUint32(28, 3, true); // id
+view.setFloat32(0, 0.5, true); // size
+view.setFloat32(16, 1, true); // color: 16, not 4, a vec3f is aligned on 16
+view.setFloat32(20, 0.2, true);
+view.setFloat32(24, 0.6, true);
+view.setUint32(28, 8, true); // petals
 
 const buffer = device.createBuffer({
   size: 32,
@@ -182,7 +182,7 @@ A color is a `Vec4`: red, green, blue and alpha, from 0 to 1.
 import { color } from "@wcandillon/retine";
 
 color("cyan"); // vec4(0, 1, 1, 1)
-color("#40e0d0"); // or #rgb, #rgba, #rrggbbaa
+color("#ff3399"); // or #rgb, #rgba, #rrggbbaa
 ```
 
 A string has no place on the GPU, so the name is turned into a vector before it crosses.
@@ -195,77 +195,88 @@ An object type is a struct, with the same fields in the same order.
 It is named after its type; a type without a name is `Record1`, `Record2`...
 
 ```tsx
-interface Material {
-  roughness: number;
-  albedo: Vec3;
-  id: u32;
+interface Bloom {
+  size: number;
+  color: Vec3;
+  petals: u32;
 }
 ```
 
 ```wgsl
-struct Material {
-  roughness: f32,
-  albedo: vec3f,
-  id: u32,
+struct Bloom {
+  size: f32,
+  color: vec3f,
+  petals: u32,
 }
 ```
 
 | Offset | Field | Size |
 | --- | --- | --- |
-| 0 | `roughness` | 4 |
-| 16 | `albedo` | 12 |
-| 28 | `id` | 4 |
+| 0 | `size` | 4 |
+| 16 | `color` | 12 |
+| 28 | `petals` | 4 |
 
-A `Material` takes 32 bytes. `albedo` waits for a multiple of 16, and `id` fills the 4 bytes it leaves.
+A `Bloom` takes 32 bytes. `color` waits for a multiple of 16, and `petals` fills the 4 bytes it leaves.
 
-On the CPU, it is the object you wrote: `{ roughness: 0.5, albedo: vec3(1, 0, 0), id: 3 }`.
+On the CPU, it is the object you wrote: `{ size: 0.5, color: vec3(1, 0.2, 0.6), petals: 8 }`.
 The runtime writes each field at its offset.
 
 On the GPU, an object literal is a struct too, of the type TypeScript gives it. It lists every field:
 
 ```tsx
-const hit: Hit = { dist: cell.x, material: 2 };
+const found: Nearest = { dist: cell.x, flower: u32(2) };
 ```
 
 ```wgsl
-let hit = Hit(_cell.x, 2.0);
+let found = Nearest(_cell.x, 2u);
 ```
 
 ### References
 
 There is no pointer syntax: objects are passed as TypeScript passes them, by reference.
-A function that changes the fields of its parameter changes its caller's object:
+A function that changes the fields of its parameter changes its caller's object.
+
+The flower examples melt several shapes into one that way: each shape is added to a `Melt`, and the last call reads the result.
 
 ```tsx
-interface Random {
-  seed: u32;
+interface Melt {
+  low: number;
+  weight: number;
 }
 
-const next = (random: Random) => {
+const meltAdd = (melt: Melt, d: number, k: number) => {
   "use gpu";
-  random.seed = random.seed * 1664525 + 1013904223;
-  return random.seed >> 16;
+  if (d < melt.low) {
+    melt.weight *= exp(-(melt.low - d) / k);
+    melt.low = d;
+  }
+  melt.weight += exp(-(d - melt.low) / k);
 };
 
-const random: Random = { seed: u32(1) };
-const a = next(random);
-const b = next(random); // another number: the seed changed
+const melt: Melt = { low: 1e10, weight: 0 };
+meltAdd(melt, circle(p, vec2(96, 128), 48), 16);
+meltAdd(melt, circle(p, vec2(160, 128), 48), 16); // melt changed twice
+const d = meltEnd(melt, 16);
 ```
 
 The compiler finds the parameters a function changes, its calls to other functions included.
 Those become WGSL pointers, and the caller passes its variable:
 
 ```wgsl
-fn next(_a0: ptr<function, Random>, _ctx: Ctx) -> u32 {
-  (*_a0).seed = (((*_a0).seed * 1664525u) + 1013904223u);
-  return ((*_a0).seed >> 16u);
+fn meltAdd(_a0: ptr<function, Melt>, _a1: f32, _a2: f32, _ctx: Ctx) {
+  if ((_a1 < (*_a0).low)) {
+    (*_a0).weight *= exp(((-((*_a0).low - _a1)) / _a2));
+    (*_a0).low = _a1;
+  }
+  (*_a0).weight += exp(((-(_a1 - (*_a0).low)) / _a2));
 }
 
-var random = Random(1u);
-let a = next(&random, _ctx);
-let b = next(&random, _ctx);
+var melt = Melt(10000000000.0, 0.0);
+meltAdd(&melt, circle(_cell, vec2f(96.0, 128.0), 48.0, _ctx), 16.0, _ctx);
+meltAdd(&melt, circle(_cell, vec2f(160.0, 128.0), 48.0, _ctx), 16.0, _ctx);
 ```
 
+`meltEnd` only reads its `Melt`, so it gets a copy: `fn meltEnd(_a0: Melt, ...)`.
 A parameter given a new value, `p = p * 2`, is the function's own: as in TypeScript, the caller's does not change.
 What a pass or a closure captured cannot be changed on the GPU: copy it into a variable first.
 
@@ -274,22 +285,23 @@ What a pass or a closure captured cannot be changed on the GPU: copy it into a v
 A tuple has a length the type knows. It is a WGSL array of that length, stored inline in the struct, the closure or the pass that holds it:
 
 ```tsx
-type Triangle = [Vec2, Vec2, Vec2];
+type Clover = [Vec2, Vec2, Vec2];
 
-const triangle = ({ points }: { points: Triangle }): Shape => (p) => {
+const clover = ({ leaves, r }: { leaves: Clover; r: number }): Shape => (p) => {
   "use gpu";
-  const [a, b, c] = points;
-  // ...
+  const [a, b, c] = leaves;
+  return min(min(length(p - a), length(p - b)), length(p - c)) - r;
 };
 ```
 
 ```wgsl
 struct Shape_1 {
-  points: array<vec2f, 3>,
+  leaves: array<vec2f, 3>,
+  r: f32,
 }
 ```
 
-A `Triangle` takes 24 bytes: three items, 8 bytes apart.
+A `Clover` takes 24 bytes: three items, 8 bytes apart.
 Items are one stride apart, so `[Vec3, Vec3]` takes 32 bytes, not 24.
 
 The items of a tuple have one type, and none is optional.
@@ -306,15 +318,17 @@ It writes them poorly, in three ways, and Rétine has an answer for each.
 ```tsx
 import { type Tuple } from "@wcandillon/retine";
 
-const stripes = ({ stops }: { stops: Tuple<Vec4, 5> }): Shade => (uv) => {
+const rings = ({ c, r, stops }: { c: Vec2; r: number; stops: Tuple<Vec4, 5> }): Shade => (p) => {
   "use gpu";
-  return stops[floor(fract(uv.y) * stops.length)];
+  return stops[floor(fract(length(p - c) / r) * stops.length)];
 };
 ```
 
 ```wgsl
 struct Shade_1 {
   stops: array<vec4f, 5>,
+  c: vec2f,
+  r: f32,
 }
 ```
 
@@ -336,14 +350,14 @@ let same = array<f32, 2>(_cell.x, 1.0);
 **Methods forget the length.** TypeScript types `map` on a tuple as an array.
 Rétine types it as a tuple of the same length, and `filter` keeps its items in place: see [Arrays](./arrays.mdx#tuples).
 
-`colors` is that `map`, over [`color`](#colors): given five names, it returns five colors.
+`colors` is that `map`, over [`color`](#colors): given five colors, it returns five vectors.
 
 ```tsx
-const stops = colors(["navy", "indigo", "crimson", "orange", "gold"]); // a Tuple<Vec4, 5>
-const shade = stripes({ stops });
+const stops = colors(["#0a5cff", "#ff3399", "#ff9ad5", "#ff6a00", "#ffc200"]); // a Tuple<Vec4, 5>
+const shade = rings({ c: vec2(128, 128), r: 32, stops });
 ```
 
-With a name less, TypeScript refuses the call:
+With a color less, TypeScript refuses the call:
 
 ```
 Type '[Vec4, Vec4, Vec4, Vec4]' is not assignable to type '[Vec4, Vec4, Vec4, Vec4, Vec4]'.
@@ -379,23 +393,24 @@ An array can be as long as you like, so it cannot sit inside a value.
 Each array a pass captures is uploaded as a storage buffer of its own, when the pass runs:
 
 ```tsx
-const tiles = compute([16, 16], (tile) => <Tile tile={tile} drawings={drawings} />);
+const tiles = compute([60, 34], (tile) => <Tile tile={tile} drawings={drawings} grass={grass} />);
 ```
 
 ```wgsl
 @group(0) @binding(1) var<storage, read> pass0_drawings: array<Drawing>;
 ```
 
-Item `i` is written at `i` strides: 96 bytes per `Drawing` in [this example](./closures.mdx#a-drawing-byte-by-byte).
+Item `i` is written at `i` strides: 128 bytes per `Drawing` in [this example](./closures.mdx#a-drawing-byte-by-byte).
 The array is uploaded as it is at that moment. Changing it afterwards changes nothing on the GPU.
 Each array is one of the 8 storage buffers a pass can bind: see [Limits](./limits.mdx#memory).
 
 Which buffer an array is, is known when compiling. So an array takes no room where it is held.
-The props of `Tile`, `{ tile: Vec2; drawings: Drawing[] }`, are a struct of one field:
+The props of `Tile`, `{ tile: Vec2; drawings: Drawing[]; grass: Vec4 }`, are a struct of two fields:
 
 ```wgsl
 struct Element1_1 {
   tile: vec2f,
+  grass: vec4f,
 }
 ```
 
@@ -418,7 +433,7 @@ Arrays and tuples are read the same way: `a[i]`, `for...of`, `length`, `filter`,
 ### Filtered arrays
 
 `filter` on the GPU allocates nothing. It returns a view: a count, and up to 16 indices into the buffer of the array.
-A [`List` type](./arrays.mdx#choosing-the-capacity) sets another capacity: `List<Drawing, 64>` is a `View64`.
+A [`List` type](./arrays.mdx#choosing-the-capacity) sets another capacity: `List<Drawing, 32>` is a `View32`.
 
 ```wgsl
 struct View {
@@ -443,19 +458,24 @@ Past its capacity, the rest is dropped: see [Limits](./limits.mdx#lists-have-a-c
 ## Functions
 
 A function type is a type like another: a field of an object, an item of an array, a parameter.
+These are the shapes of [Hello World](./hello-world.mdx):
 
 ```tsx
 type Shape = (p: Vec2) => number;
 
+const flower = ({ c, r, petals, turn }: { c: Vec2; r: number; petals: number; turn: number }): Shape => (p) => {
+  "use gpu";
+  const q = (p - c) / r;
+  const slice = (2 * Math.PI) / petals;
+  const a = atan2(q.x, -q.y) - turn;
+  const b = a - slice * round(a / slice);
+  const petal = length(q) * vec2(sin(b), cos(b));
+  return r * max(length(petal - vec2(-0.32, 0.5)) - 0.6, length(petal - vec2(0.32, 0.5)) - 0.6);
+};
+
 const circle = ({ c, r }: { c: Vec2; r: number }): Shape => (p) => {
   "use gpu";
   return length(p - c) - r;
-};
-
-const box = ({ c, half }: { c: Vec2; half: Vec2 }): Shape => (p) => {
-  "use gpu";
-  const q = abs(p - c) - half;
-  return max(q.x, q.y);
 };
 
 interface Drawing {
@@ -478,19 +498,21 @@ struct Shape {
 struct Shape_1 {
   c: vec2f,
   r: f32,
+  petals: f32,
+  turn: f32,
 }
 
 struct Shape_2 {
   c: vec2f,
-  half: vec2f,
+  r: f32,
 }
 ```
 
 On the GPU, `shape(p)` is a `switch` on the kind.
 The kinds do not overlap: a `Shape` is as large as all of them together, which [has a cost](./limits.mdx#memory).
 
-TypeScript checks that `circle` returns a `Shape`, and the compiler makes it a kind of that type.
-A new circle is new data. A new kind of shape is a new shader.
+TypeScript checks that `flower` returns a `Shape`, and the compiler makes it a kind of that type.
+A new flower is new data. A new kind of shape is a new shader.
 
 A function of the module can be used where a function type is expected. It is one more kind of that type, one that captured nothing:
 
@@ -500,7 +522,13 @@ const unit = (p: Vec2) => {
   return length(p) - 1;
 };
 
-const drawings = [unit, circle({ c: vec2(128, 128), r: 64 })]; // two kinds of Shape
+const shapes: Shape[] = [unit, flower({ c, r: 110, petals: 8, turn: 0 }), circle({ c, r: 25 })]; // three kinds of Shape
+```
+
+```wgsl
+struct Shape_3 {
+  _pad: u32,
+}
 ```
 
 A closure can capture numbers, vectors, objects, tuples and other closures. It cannot capture an array: use a tuple.
@@ -541,20 +569,20 @@ fn sample_2(_a1: vec2f, _ctx: Ctx) -> vec4f { /* reads grid_ink */ }
 ```
 
 TypeScript checks the call, and WGSL never sees a type parameter.
-The [Fluid example](https://wcandillon.github.io/retine/examples/fluid) samples its velocity and its ink that way.
+[Pond](https://wcandillon.github.io/retine/examples/pond) reads the height of its water between cells the same way.
 
 ## JSX elements
 
 An element is a component and its props, not called yet. It is laid out as a function type is: a `kind` per component, then the props of that component.
 
 ```tsx
-const Tile = ({ tile, drawings }: { tile: Vec2; drawings: Drawing[] }) => {
+const Tile = ({ tile, drawings, grass }: { tile: Vec2; drawings: Drawing[]; grass: Vec4 }) => {
   "use gpu";
-  const tiled = drawings.filter(({ shape }) => touches(shape, tile));
+  const tiled: List<Drawing, 32> = drawings.filter(({ shape }) => touches(shape, tile));
   if (tiled.length === 0) {
-    return <Background />;
+    return <Grass grass={grass} />;
   }
-  return <Drawings drawings={tiled} />;
+  return <Drawings drawings={tiled} grass={grass} />;
 };
 ```
 
@@ -566,11 +594,12 @@ struct Element2 {
 }
 
 struct Element2_1 {
-  _pad: u32,
+  grass: vec4f,
 }
 
 struct Element2_2 {
-  drawings: View,
+  drawings: View32,
+  grass: vec4f,
 }
 ```
 
@@ -609,23 +638,23 @@ The size of a grid is only known when the pass runs, so the runtime sends it wit
 `T` is whatever the kernel returns: a number, a vector, an element, or an object.
 
 ```tsx
-interface Hit {
+interface Nearest {
   dist: number;
-  material: u32;
+  flower: u32;
 }
 
-const hits = compute([256, 256], (cell) => {
+const nearest = compute([256, 256], (cell) => {
   "use gpu";
-  const hit: Hit = { dist: cell.x, material: u32(2) };
-  return hit;
+  const found: Nearest = { dist: cell.x, flower: u32(2) };
+  return found;
 });
 ```
 
 ```wgsl
-@group(0) @binding(0) var<storage, read_write> _out: array<Hit>;
+@group(0) @binding(0) var<storage, read_write> _out: array<Nearest>;
 ```
 
-`hits` is a `Grid<Hit>`: a later pass reads `hits.at(cell).dist`.
+`nearest` is a `Grid<Nearest>`: a later pass reads `nearest.at(cell).dist`.
 
 ## Reading back
 
@@ -638,13 +667,13 @@ Awaiting a grid reads its buffer back on the CPU, and decodes each cell by its l
 | A struct | An object with the same fields |
 | A tuple | An array |
 | A function type | `{ $closure, captures }` |
-| An element | `{ component: "Drawings", props: { drawings: [3, 7] } }` |
+| An element | `{ component: "Drawings", props: { drawings: [0, 1], grass: { x, y, z, w } } }` |
 | A view | The indices it holds |
 
 ```ts
-const { width, height, values, data } = await hits;
+const { width, height, values, data } = await nearest;
 
-values[0]; // { dist: 0, material: 2 }
+values[0]; // { dist: 0, flower: 2 }
 ```
 
 `values` has one entry per cell, row by row. When the cells are an `f32`, a `vec2f` or a `vec4f`, `data` is the same buffer as a `Float32Array`, without decoding.
