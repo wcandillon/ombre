@@ -106,6 +106,16 @@ const write = (
       }
       return;
     }
+    case "list": {
+      const items = value as unknown[];
+      const count = Math.min(items.length, layout.capacity);
+      const step = stride(layout.element);
+      view.setUint32(at, count, true);
+      for (let i = 0; i < count; i++) {
+        write(view, at + layout.items + i * step, layout.element, items[i]);
+      }
+      return;
+    }
     case "view":
       throw new Error("a filtered list is made on the GPU");
   }
@@ -165,6 +175,13 @@ const read = (view: DataView, at: number, layout: Layout): unknown => {
       const count = Math.min(view.getUint32(at, true), layout.capacity);
       return Array.from({ length: count }, (_, i) =>
         view.getUint32(at + 4 + 4 * i, true),
+      );
+    }
+    case "list": {
+      const count = Math.min(view.getUint32(at, true), layout.capacity);
+      const step = stride(layout.element);
+      return Array.from({ length: count }, (_, i) =>
+        read(view, at + layout.items + i * step, layout.element),
       );
     }
   }

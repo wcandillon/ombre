@@ -98,6 +98,44 @@ export type i32 = number & { readonly [INTEGER]?: "i32" };
 /** A number: an `f32` on the GPU. The same as `number`. */
 export type f32 = number;
 
+// Lists. A shader cannot allocate: whatever a value holds, its size is known
+// when compiling. `filter` keeps at most a number of items, its capacity: the
+// length of a tuple, or the one written in a `List` type.
+declare const CAPACITY: unique symbol;
+
+/**
+ * An array of at most `N` items. On the CPU, it is an array: any array can be
+ * given for one. On the GPU, `filter` keeps up to `N` of the items it is given:
+ * `const near: List<Drawing, 32> = drawings.filter(...)`.
+ */
+export type List<T, N extends number = 16> = T[] & {
+  readonly [CAPACITY]?: N;
+};
+
+// `map` on a tuple is a tuple of the same length. The standard library types it
+// as an array, whose length is unknown; the length is what the GPU needs. This
+// changes types only: `map` already returns as many items as it was given.
+// Anything whose length is not known, an array or a type that extends one, is
+// mapped to an array, as before.
+type Mapped<This extends readonly unknown[], U> = number extends This["length"]
+  ? U[]
+  : { -readonly [K in keyof This]: U };
+
+declare global {
+  interface Array<T> {
+    map<U, This extends readonly T[]>(
+      this: This,
+      fn: (value: T, index: number, array: This) => U,
+    ): Mapped<This, U>;
+  }
+  interface ReadonlyArray<T> {
+    map<U, This extends readonly T[]>(
+      this: This,
+      fn: (value: T, index: number, array: This) => U,
+    ): Mapped<This, U>;
+  }
+}
+
 /** Converts to a `u32`: drops the fraction, and clamps to its range like WGSL. */
 export const u32 = (x: number): u32 =>
   Math.min(Math.max(Math.trunc(x), 0), 4294967295) || 0;

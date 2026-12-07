@@ -282,7 +282,7 @@ const Tile = ({ tile, lamps }: { tile: Vec2; lamps: Lamp[] }) => {
 
 What a real version needs:
 
-- **Longer lists.** A filtered list holds 16 items: a tile that more lamps reach drops the rest. See [Limits](./limits.mdx#lists-have-a-capacity).
+- **Longer lists.** A filtered list holds 16 items: a tile that more lamps reach drops the rest. A [`List` type](./arrays.mdx#choosing-the-capacity) holds more, at a cost in every tile.
 - **A depth pass.** Forward+ culls against the nearest and furthest depth of a tile. A grid can be a prop of `Tile`, so a pass that computes those could come first.
 - **Geometry.** Every pass is a compute pass: nothing is rasterized. The surface under a pixel has to be found by marching, as in the sections above.
 

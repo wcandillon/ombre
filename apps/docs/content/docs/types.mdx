@@ -97,7 +97,8 @@ That goes for everything that crosses a boundary:
 | An object type | A struct, fields in order | Its fields, padded | The largest of its fields |
 | A tuple, `[T, T, T]` | `array<T, 3>`, stored inline | 3 strides of `T` | That of `T` |
 | An array, `T[]` | A storage buffer, `array<T>` | None where it is held | |
-| A filtered array | `View`: a count and 16 indices | 68 | 4 |
+| A filtered array | `View`: a count and 16 indices, or as many as its `List` type holds | 68 for 16 | 4 |
+| A filtered tuple | A struct: a count, then room for as many items as the tuple | The count, then `N` strides of `T` | That of `T`, at least 4 |
 | A function type, such as `Shape` | A struct: a `kind`, then the captures of each kind | All its kinds | The largest of its kinds |
 | A JSX element | A struct: a `kind`, then the props of each component | All its kinds | The largest of its kinds |
 | `Grid<T>` | A storage buffer, `array<T>` | None where it is held | |
@@ -258,6 +259,7 @@ A `Triangle` takes 24 bytes: three items, 8 bytes apart.
 Items are one stride apart, so `[Vec3, Vec3]` takes 32 bytes, not 24.
 
 The items of a tuple have one type, and none is optional.
+`map` on a tuple is a tuple of the same length, and `filter` keeps its items in place: see [Arrays](./arrays.mdx#tuples).
 On the CPU, a tuple is an array of that length. On the GPU, a tuple literal needs its type:
 
 ```tsx
@@ -306,11 +308,13 @@ for (var _i2 = 0u; _i2 < arrayLength(&pass0_drawings); _i2++) {
 That is also why a function is compiled once per kind of array it is given.
 The same `Drawings` component has one version that loops over the whole scene, and one that loops over the list of a tile.
 
-Arrays and tuples are read the same way: `a[i]`, `for...of`, `length`, `some`, `every`, `findIndex` and `reduce`.
+Arrays and tuples are read the same way: `a[i]`, `for...of`, `length`, `filter`, `some`, `every`, `findIndex` and `reduce`.
+[Arrays](./arrays.mdx) shows what each method returns, when nothing can be allocated.
 
 ### Filtered arrays
 
 `filter` on the GPU allocates nothing. It returns a view: a count, and up to 16 indices into the buffer of the array.
+A [`List` type](./arrays.mdx#choosing-the-capacity) sets another capacity: `List<Drawing, 64>` is a `View64`.
 
 ```wgsl
 struct View {
@@ -330,7 +334,7 @@ for (var _i2 = 0u; _i2 < _props.drawings.count; _i2++) {
 }
 ```
 
-Past 16 items, the rest is dropped: see [Limits](./limits.mdx#lists-have-a-capacity).
+Past its capacity, the rest is dropped: see [Limits](./limits.mdx#lists-have-a-capacity).
 
 ## Functions
 

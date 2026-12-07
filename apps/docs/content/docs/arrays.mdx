@@ -1,0 +1,180 @@
+---
+title: Arrays
+description: A shader cannot allocate. How map, filter and reduce work in Rétine, with sizes known when compiling.
+---
+
+In JavaScript, `map` and `filter` make a new array.
+How long it is, is only known when the code runs, and the engine allocates it on the heap.
+
+A shader has no heap.
+Every value it holds has a size known when compiling: there is no `new`, no `push`, and no array that grows.
+
+So in Rétine, every operation on an array keeps a size known when compiling.
+That size comes from the types of your program.
+
+## Three kinds of arrays
+
+| TypeScript | How long | On the GPU |
+| --- | --- | --- |
+| A tuple, `[T, T, T]` | Known from its type | `array<T, 3>`, held in place |
+| An array, `T[]` | Known when the pass runs | A storage buffer, uploaded by the CPU |
+| A list, `List<T, N>` | At most `N` | A count, then up to `N` items or indices |
+
+The length of a tuple is part of its type.
+The length of an array is not: it is a buffer the CPU uploads, as long as you like, and it is read where it is, never copied.
+A list is what `filter` keeps: as many items as it found, up to its capacity.
+
+## What each method returns
+
+| | On a tuple of `N` | On an array |
+| --- | --- | --- |
+| `map` | A tuple of `N` | Refused: [a pass makes a new array](#map-on-an-array) |
+| `filter` | Up to `N` items, held in place | Up to 16 indices into its buffer, or the capacity of its `List` type |
+| `reduce`, `some`, `every`, `findIndex` | A value | A value |
+
+What `filter` returns can be filtered, mapped and reduced in turn: each step knows how many items it can hold.
+
+```tsx
+const big = radii.filter((r) => r > 1);
+const doubled = big.map((r) => r * 2);
+const total = doubled.reduce((sum, r) => sum + r, 0);
+```
+
+The function given to each method is an arrow function that is one expression.
+`map` and `filter` give it the item and its position.
+`reduce` takes an initial value.
+There is no `find`: it could find nothing, and the GPU has no `undefined`.
+
+## Tuples
+
+### map
+
+`map` on a tuple is a tuple of the same length:
+
+```tsx
+const moved = (points: [Vec2, Vec2, Vec2], by: number) =>
+  compute([3, 1], (cell) => {
+    "use gpu";
+    const shifted = points.map((p, i) => p * by + i);
+    return shifted[cell.x];
+  });
+```
+
+```wgsl
+var _mapped1: array<vec2f, 3>;
+for (var _i2 = 0u; _i2 < 3u; _i2++) {
+  _mapped1[_i2] = ((_values.points[_i2] * _values.by) + f32(_i2));
+}
+return _mapped1[u32(_cell.x)];
+```
+
+TypeScript's standard library types `map` as returning an array, even on a tuple: `points.map(...)` would be a `Vec2[]`, of unknown length.
+Rétine declares a better type for it: on a tuple, `map` returns a tuple of the same length.
+This changes types only, and only for tuples. JavaScript's `map` already returns as many items as it is given, and an array still maps to an array.
+The declaration is global, so it also applies to the CPU code of an app that imports `retine`.
+
+### filter
+
+`filter` on a tuple keeps the items themselves, after their count.
+It cannot keep more than the tuple holds, so nothing is ever dropped:
+
+```tsx
+const near = (points: [Vec2, Vec2, Vec2, Vec2], radius: number) =>
+  compute([1, 1], () => {
+    "use gpu";
+    return points.filter((p) => length(p) < radius);
+  });
+```
+
+```wgsl
+struct List_vec2f_4 {
+  count: u32,
+  items: array<vec2f, 4>,
+}
+
+var _kept1: List_vec2f_4;
+for (var _i2 = 0u; _i2 < 4u; _i2++) {
+  if ((length(_values.points[_i2]) < _values.radius) && _kept1.count < 4u) {
+    _kept1.items[_kept1.count] = _values.points[_i2];
+    _kept1.count += 1u;
+  }
+}
+```
+
+Read back, a list is an array of the items it kept: `[{ x: 1, y: 0 }, { x: 0, y: 2 }]`.
+
+## Arrays
+
+An array is a buffer.
+Its items stay where the CPU uploaded them, and methods read them there.
+
+### filter returns a view
+
+`filter` on an array copies nothing.
+It returns a view: a count, and the indices of the items it kept, up to a capacity of 16:
+
+```tsx
+const tiled = drawings.filter(({ shape }) => touches(shape, tile));
+```
+
+```wgsl
+struct View {
+  count: u32,
+  items: array<u32, 16>,
+}
+```
+
+A view is small and has a fixed size, so it can be a prop of an element and travel to the next pass, which reads the same buffer.
+
+### Choosing the capacity
+
+Past its capacity, a view drops the rest: a tile that 17 drawings touch would miss one.
+Give the result a `List` type to choose how many it holds:
+
+```tsx
+import { type List } from "retine";
+
+const tiled: List<Drawing, 64> = drawings.filter(({ shape }) => touches(shape, tile));
+```
+
+```wgsl
+struct View64 {
+  count: u32,
+  items: array<u32, 64>,
+}
+```
+
+The capacity is a trade.
+Too small, and items are dropped. Too large, and every cell that holds a view pays for it: a view of 64 takes 260 bytes, in each of the tiles.
+
+On the CPU, a `List<Drawing, 64>` is an array, and any array can be given for one.
+
+### map on a view
+
+What a view kept can be mapped. The new items are held in place, as many as the view can hold:
+
+```tsx
+const small: List<Ball, 2> = balls.filter((ball) => ball.radius < 10);
+return small.map((ball) => ball.center); // up to two Vec2
+```
+
+### map on an array
+
+`map` on a whole array is refused when compiling:
+
+```
+scene.tsx:12:12 map on an array would make a new buffer: a pass makes one, with compute
+```
+
+An array as long as another one is a new buffer, and on the GPU, buffers are made by passes.
+A pass with one cell per item is that `map`:
+
+```tsx
+const doubled = (radii: number[]) =>
+  compute([radii.length, 1], (cell) => {
+    "use gpu";
+    return radii[cell.x] * 2;
+  });
+```
+
+What it computes is a [`Grid<number>`](./types.mdx#grids): it stays on the GPU, for a later pass to read, or is read back when awaited.

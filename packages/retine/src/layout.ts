@@ -18,6 +18,16 @@ export type Layout =
   | { t: "union"; size: number; align: number; kinds: UnionKind[] }
   /** A list of indices into another buffer: a count, then `capacity` u32. */
   | { t: "view"; size: number; align: number; capacity: number }
+  /** Up to `capacity` items in place, after their count: what `filter` keeps of a tuple. */
+  | {
+      t: "list";
+      size: number;
+      align: number;
+      capacity: number;
+      /** Where the first item starts: after the count, at the alignment of an item. */
+      items: number;
+      element: Layout;
+    }
   /** A tuple: `length` items in place, one stride apart. */
   | {
       t: "array";
@@ -104,6 +114,22 @@ export const arrayLayout = (element: Layout, length: number): Layout => ({
   length,
   element,
 });
+
+/** The same placement as a struct { count: u32, items: array<T, capacity> }. */
+export const listLayout = (element: Layout, capacity: number): Layout => {
+  const asStruct = structLayout([
+    { name: "count", layout: primitive("u32") },
+    { name: "items", layout: arrayLayout(element, capacity) },
+  ]) as Extract<Layout, { t: "struct" }>;
+  return {
+    t: "list",
+    size: asStruct.size,
+    align: asStruct.align,
+    capacity,
+    items: asStruct.fields[1].offset,
+    element,
+  };
+};
 
 /** One pass, as the compiler hands it to the runtime. */
 export interface Kernel {

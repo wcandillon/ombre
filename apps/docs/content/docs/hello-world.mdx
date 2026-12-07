@@ -95,6 +95,7 @@ It loops over the scene, and calls each closure.
 ### A pass
 
 `compute` runs a function on the GPU, once per cell of a grid: here, the 256 by 256 pixels of the picture.
+What it computes is a [`Grid`](./types.mdx#grids), here a `Grid<Vec4>`: one color per cell, kept on the GPU until it is read.
 That function returns an element, `<Drawings drawings={drawings} />`, and the pass renders it.
 `drawings` is used from the CPU code around it, so it is captured and uploaded when the pass runs.
 

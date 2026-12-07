@@ -82,3 +82,13 @@ test("a tile list is full at 16 drawings: the rest is dropped", async () => {
   // Where a tile needed more than 16, its pixels miss drawings.
   expect(differing(one.values, (await image).values)).toBeGreaterThan(0);
 });
+
+test("a List type of 64 keeps every drawing the dense scene needs", async () => {
+  const dense = scatter(400, (i) => 2 + (i % 4));
+  const one = await scene.onePass(dense);
+  const { tiles, image } = scene.wideTwoPass(dense);
+  const lists = ((await tiles).values as Tile[]).map((tile) => tile.props.drawings!.length);
+  expect(Math.max(...lists)).toBeGreaterThan(16);
+  expect(Math.max(...lists)).toBeLessThan(64);
+  expect(differing(one.values, (await image).values)).toBe(0);
+});

@@ -15,6 +15,7 @@ import ts from "typescript";
 
 import {
   arrayLayout,
+  listLayout,
   primitive,
   structLayout,
   unionLayout,
@@ -26,7 +27,7 @@ import {
 
 /** The module a program imports the language from. */
 export const MODULE = "retine";
-/** How many items a filtered list can hold. More are dropped. */
+/** How many items a filtered array can hold, unless a `List` type says otherwise. More are dropped. */
 export const CAPACITY = 16;
 
 type FnNode = ts.ArrowFunction | ts.FunctionExpression | ts.FunctionDeclaration;
@@ -42,6 +43,7 @@ type GType =
   | ElementType
   | ListType
   | TupleType
+  | BoundedType
   | GridType;
 
 interface Field {
@@ -90,13 +92,25 @@ interface ElementKind {
 /**
  * An array. `base` is the buffer its items live in. A whole array takes no
  * room in a value: which buffer it is, is known when compiling. A view (what
- * `filter` returns) is a list of indices into that buffer.
+ * `filter` returns) is a list of up to `capacity` indices into that buffer.
  */
 interface ListType {
   k: "list";
   elem: GType;
   base: string;
   view: boolean;
+  capacity: number;
+}
+
+/**
+ * Up to `capacity` items, held in place after their count: what `filter` and
+ * `map` keep of a tuple, or `map` of a view. There is no buffer to point into,
+ * so the items themselves are kept.
+ */
+interface BoundedType {
+  k: "bounded";
+  elem: GType;
+  capacity: number;
 }
 
 /** A tuple: a fixed number of items, held in place like the fields of a struct. */
@@ -139,9 +153,11 @@ const typeKey = (t: GType): string => {
     case "element":
       return t.name;
     case "list":
-      return `list(${t.base},${t.view ? "view" : "all"},${typeKey(t.elem)})`;
+      return `list(${t.base},${t.view ? `view${t.capacity}` : "all"},${typeKey(t.elem)})`;
     case "array":
       return `array(${typeKey(t.elem)},${t.length})`;
+    case "bounded":
+      return `bounded(${typeKey(t.elem)},${t.capacity})`;
     case "grid":
       return `grid(${t.global})`;
     default:
@@ -194,11 +210,13 @@ const layoutOf = (t: GType): Layout => {
       );
     case "list":
       if (t.view) {
-        return viewLayout(CAPACITY);
+        return viewLayout(t.capacity);
       }
       break;
     case "array":
       return arrayLayout(layoutOf(t.elem), t.length);
+    case "bounded":
+      return listLayout(layoutOf(t.elem), t.capacity);
   }
   throw new Error(`a value of type ${typeKey(t)} cannot be put in a buffer`);
 };
@@ -473,6 +491,25 @@ export const compile = (
     return undefined;
   };
 
+  const wholeArray = (elem: GType): ListType => ({
+    k: "list",
+    elem,
+    base: "",
+    view: false,
+    capacity: CAPACITY,
+  });
+
+  /** The item type and the capacity of a `List<T, N>`, when `type` is one. */
+  const listOf = (type: ts.Type) => {
+    const alias = type.aliasSymbol;
+    if (alias?.name !== "List" || !ours(alias.declarations?.[0])) {
+      return undefined;
+    }
+    const [elem, capacity] = type.aliasTypeArguments ?? [];
+    const n = capacity?.isNumberLiteral() ? capacity.value : CAPACITY;
+    return { elem, capacity: n };
+  };
+
   const fromTs = (type: ts.Type, at: ts.Node): GType => {
     const integer = integerOf(type);
     if (integer) {
@@ -494,7 +531,12 @@ export const compile = (
     }
     if (checker.isArrayType(type)) {
       const [elem] = checker.getTypeArguments(type as ts.TypeReference);
-      return { k: "list", elem: fromTs(elem, at), base: "", view: false };
+      return wholeArray(fromTs(elem, at));
+    }
+    const listed = listOf(type);
+    if (listed) {
+      // A `List` given from the CPU is an array: a buffer, whatever its capacity.
+      return wholeArray(fromTs(listed.elem, at));
     }
     if (checker.isTupleType(type)) {
       // A WGSL array of a fixed length: every item has the same type.
@@ -808,15 +850,27 @@ export const compile = (
         return t.name;
       case "list":
         if (t.view) {
+          // `View` for the usual capacity, `View32` for another.
+          const name = t.capacity === CAPACITY ? "View" : `View${t.capacity}`;
           m.decls.set(
-            "View",
-            `struct View {\n  count: u32,\n  items: array<u32, ${CAPACITY}>,\n}`,
+            name,
+            `struct ${name} {\n  count: u32,\n  items: array<u32, ${t.capacity}>,\n}`,
           );
-          return "View";
+          return name;
         }
         break;
       case "array":
         return `array<${typeName(m, t.elem)}, ${t.length}>`;
+      case "bounded": {
+        // `List_vec2f_3`: what it holds, and how many.
+        const items = typeName(m, t.elem);
+        const name = `List_${items.replace(/[^A-Za-z0-9]+/g, "_").replace(/_$/, "")}_${t.capacity}`;
+        m.decls.set(
+          name,
+          `struct ${name} {\n  count: u32,\n  items: array<${items}, ${t.capacity}>,\n}`,
+        );
+        return name;
+      }
     }
     throw new Error(`no WGSL type for ${typeKey(t)}`);
   };
@@ -958,6 +1012,9 @@ export const compile = (
     if (t.k === "array" && name === "length") {
       // Known when compiling.
       return { code: number(t.length), type: F32 };
+    }
+    if (t.k === "bounded" && name === "length") {
+      return { code: `f32(${value.code}.count)`, type: F32 };
     }
     if (t.k === "list" && name === "length") {
       return {
@@ -1229,6 +1286,9 @@ export const compile = (
     if (t.k === "array") {
       return { code: `${target.code}[${index}]`, type: t.elem };
     }
+    if (t.k === "bounded") {
+      return { code: `${target.code}.items[${index}]`, type: t.elem };
+    }
     if (t.k === "list") {
       cx.m.buffers.set(t.base, t.elem);
       // A view holds indices into the buffer of the whole array.
@@ -1418,14 +1478,19 @@ export const compile = (
     const callee = node.expression;
     if (ts.isPropertyAccessExpression(callee)) {
       const target = expr(cx, callee.expression);
-      if (target.type.k === "list" && callee.name.text === "filter") {
+      const method = callee.name.text;
+      const items =
+        target.type.k === "list" ||
+        target.type.k === "array" ||
+        target.type.k === "bounded";
+      if (items && method === "filter") {
         return filter(cx, node, target);
       }
-      if (
-        (target.type.k === "list" || target.type.k === "array") &&
-        ["some", "every", "findIndex", "reduce"].includes(callee.name.text)
-      ) {
-        return search(cx, node, target, callee.name.text);
+      if (items && method === "map") {
+        return map(cx, node, target);
+      }
+      if (items && ["some", "every", "findIndex", "reduce"].includes(method)) {
+        return search(cx, node, target, method);
       }
       if (target.type.k === "grid" && callee.name.text === "at") {
         const grid = target.type;
@@ -1803,7 +1868,7 @@ export const compile = (
     emit(cx, "}");
   };
 
-  /** Loops over a list or a tuple: `each` receives an item and its position. */
+  /** Loops over a list, a tuple or what `filter` kept of one: `each` receives an item and its position. */
   const eachItem = (
     cx: Cx,
     items: Value,
@@ -1811,6 +1876,23 @@ export const compile = (
   ) => {
     if (items.type.k === "list") {
       forEach(cx, items, (inner, item, _index, i) => each(inner, item, i));
+      return;
+    }
+    if (items.type.k === "bounded") {
+      let kept = items.code;
+      if (!/^[A-Za-z_][A-Za-z0-9_.]*$/.test(kept)) {
+        kept = cx.m.fresh("_list");
+        emit(cx, `let ${kept} = ${items.code};`);
+      }
+      const i = cx.m.fresh("_i");
+      emit(cx, `for (var ${i} = 0u; ${i} < ${kept}.count; ${i}++) {`);
+      const inner: Cx = {
+        ...cx,
+        scope: new Scope(cx.scope),
+        indent: `${cx.indent}  `,
+      };
+      each(inner, { code: `${kept}.items[${i}]`, type: items.type.elem }, i);
+      emit(cx, "}");
       return;
     }
     const t = items.type as TupleType;
@@ -1830,7 +1912,7 @@ export const compile = (
     emit(cx, "}");
   };
 
-  /** `some`, `every`, `findIndex` and `reduce`, on a list or a tuple. */
+  /** `some`, `every`, `findIndex` and `reduce`, on a list, a tuple, or what `filter` kept of one. */
   const search = (
     cx: Cx,
     node: ts.CallExpression,
@@ -1893,35 +1975,144 @@ export const compile = (
     return { code: result, type };
   };
 
-  /** `list.filter(...)`: a view, made of the indices of the items that are kept. */
-  const filter = (cx: Cx, node: ts.CallExpression, list: Value): Value => {
-    const [keep] = node.arguments;
-    if (!keep || !ts.isArrowFunction(keep) || ts.isBlock(keep.body)) {
+  /** The function given to `filter` or `map`: an arrow function that is one expression. */
+  const callback = (node: ts.CallExpression, method: string) => {
+    const [fn] = node.arguments;
+    if (!fn || !ts.isArrowFunction(fn) || ts.isBlock(fn.body)) {
       return fail(
         node,
-        "filter takes an arrow function that is one expression",
+        `${method} takes an arrow function that is one expression`,
       );
     }
-    const type = list.type as ListType;
-    const view = cx.m.fresh("_view");
-    const viewType: ListType = {
-      k: "list",
-      elem: type.elem,
-      base: type.base,
-      view: true,
-    };
-    emit(cx, `var ${view}: ${typeName(cx.m, viewType)};`);
-    forEach(cx, list, (inner, item, index) => {
-      if (keep.parameters[0]) {
-        bind(inner.scope, keep.parameters[0].name, item);
-      }
-      const kept = expr(inner, keep.body as ts.Expression);
-      emit(inner, `if (${kept.code} && ${view}.count < ${CAPACITY}u) {`);
-      emit(inner, `  ${view}.items[${view}.count] = ${index};`);
-      emit(inner, `  ${view}.count += 1u;`);
+    return fn as ts.ArrowFunction & { body: ts.Expression };
+  };
+
+  /** Gives the parameters of a callback the item, and its position as a number. */
+  const bindItem = (
+    scope: Scope,
+    fn: ts.ArrowFunction,
+    item: Value,
+    i: string,
+  ) => {
+    const [value, index] = fn.parameters;
+    if (value) {
+      bind(scope, value.name, item);
+    }
+    if (index) {
+      bind(scope, index.name, { code: `f32(${i})`, type: F32 });
+    }
+  };
+
+  /** The capacity a `List` type asks for, where `node` is given to one. */
+  const capacityFor = (node: ts.Expression): number | undefined => {
+    const contextual = checker.getContextualType(node);
+    const capacity = contextual && listOf(contextual)?.capacity;
+    if (capacity === undefined) {
+      return undefined;
+    }
+    if (!Number.isInteger(capacity) || capacity < 1) {
+      return fail(
+        node,
+        `a List holds a whole number of items, not ${capacity}`,
+      );
+    }
+    return capacity;
+  };
+
+  /**
+   * `filter`. Nothing is allocated: what is kept has a size known when
+   * compiling. Of an array, it is a view: up to a capacity of indices into its
+   * buffer. Of a tuple, it is the items themselves, as many as the tuple holds.
+   */
+  const filter = (cx: Cx, node: ts.CallExpression, items: Value): Value => {
+    const keep = callback(node, "filter");
+    const t = items.type as ListType | TupleType | BoundedType;
+    const given = capacityFor(node);
+    if (t.k === "list") {
+      const capacity = given ?? (t.view ? t.capacity : CAPACITY);
+      const view = cx.m.fresh("_view");
+      const type: ListType = { ...t, view: true, capacity };
+      emit(cx, `var ${view}: ${typeName(cx.m, type)};`);
+      forEach(cx, items, (inner, item, index, i) => {
+        bindItem(inner.scope, keep, item, i);
+        const kept = expr(inner, keep.body);
+        emit(inner, `if (${kept.code} && ${view}.count < ${capacity}u) {`);
+        emit(inner, `  ${view}.items[${view}.count] = ${index};`);
+        emit(inner, `  ${view}.count += 1u;`);
+        emit(inner, "}");
+      });
+      return { code: view, type };
+    }
+    const capacity = given ?? (t.k === "array" ? t.length : t.capacity);
+    const kept = cx.m.fresh("_kept");
+    const type: BoundedType = { k: "bounded", elem: t.elem, capacity };
+    emit(cx, `var ${kept}: ${typeName(cx.m, type)};`);
+    eachItem(cx, items, (inner, item, i) => {
+      bindItem(inner.scope, keep, item, i);
+      const test = expr(inner, keep.body);
+      emit(inner, `if (${test.code} && ${kept}.count < ${capacity}u) {`);
+      emit(inner, `  ${kept}.items[${kept}.count] = ${item.code};`);
+      emit(inner, `  ${kept}.count += 1u;`);
       emit(inner, "}");
     });
-    return { code: view, type: viewType };
+    return { code: kept, type };
+  };
+
+  /**
+   * `map`: one item for each item, where they can be held. Of a tuple, a tuple
+   * of the same length. Of what `filter` kept, as many items, held in place.
+   * Of a whole array, it would be a new buffer: that is what a pass makes.
+   */
+  const map = (cx: Cx, node: ts.CallExpression, items: Value): Value => {
+    const fn = callback(node, "map");
+    const t = items.type as ListType | TupleType | BoundedType;
+    if (t.k === "list" && !t.view) {
+      return fail(
+        node,
+        "map on an array would make a new buffer: a pass makes one, with compute",
+      );
+    }
+    // What each item becomes: the type TypeScript gives the result, where it
+    // has one, so that a number written in the program can be a u32.
+    const result = fromTs(checker.getTypeAtLocation(node), node);
+    let elem =
+      result.k === "array" || result.k === "list" ? result.elem : undefined;
+    const out = cx.m.fresh("_mapped");
+    // Declared once the type of an item is known: after the loop is compiled.
+    const declaration = cx.out.length;
+    emit(cx, "");
+    eachItem(cx, items, (inner, item, i) => {
+      bindItem(inner.scope, fn, item, i);
+      let value = expr(inner, fn.body);
+      if (elem) {
+        value = coerce(fn.body, value, elem);
+      }
+      if (elem && typeKey(value.type) !== typeKey(elem)) {
+        return fail(
+          fn.body,
+          `map makes a ${typeKey(elem)}, not a ${typeKey(value.type)}`,
+        );
+      }
+      elem = value.type;
+      if (t.k === "array") {
+        emit(inner, `${out}[${i}] = ${value.code};`);
+      } else {
+        emit(inner, `${out}.items[${i}] = ${value.code};`);
+        emit(inner, `${out}.count += 1u;`);
+      }
+    });
+    if (!elem || !stored(elem) || elem.k === "bool") {
+      return fail(
+        fn.body,
+        `map cannot keep a ${elem ? typeKey(elem) : "value"} for each item`,
+      );
+    }
+    const type: GType =
+      t.k === "array"
+        ? { k: "array", elem, length: t.length }
+        : { k: "bounded", elem, capacity: t.capacity };
+    cx.out[declaration] = `${cx.indent}var ${out}: ${typeName(cx.m, type)};`;
+    return { code: out, type };
   };
 
   /** `<Component prop={value} />`: a record of which component and its props. Nothing is called. */
@@ -2196,8 +2387,20 @@ export const compile = (
       const [declaration] = ts.isVariableDeclarationList(node.initializer)
         ? node.initializer.declarations
         : [];
-      if (!declaration || (list.type.k !== "list" && list.type.k !== "array")) {
+      if (
+        !declaration ||
+        (list.type.k !== "list" &&
+          list.type.k !== "array" &&
+          list.type.k !== "bounded")
+      ) {
         return fail(node, "for...of loops over an array, with const");
+      }
+      if (list.type.k === "bounded") {
+        eachItem(cx, list, (inner, item) => {
+          bind(inner.scope, declaration.name, item);
+          block({ ...inner, indent: cx.indent }, node.statement);
+        });
+        return;
       }
       if (list.type.k === "array") {
         // A tuple: its items are read in place, its length is known.

@@ -6,6 +6,7 @@ import {
   useCompute,
   vec2,
   vec4,
+  type List,
   type Vec2,
   type Vec4,
 } from "retine";
@@ -61,6 +62,22 @@ export const onePass = (drawings: Drawing[]) => compute([256, 256], () => <Drawi
 /** Two passes: each tile keeps the drawings that can touch it, each pixel renders what its tile kept. */
 export const twoPass = (drawings: Drawing[]) => {
   const tiles = compute([16, 16], (tile) => <Tile tile={tile} drawings={drawings} />);
+  const image = compute([256, 256], (p) => {
+    "use gpu";
+    return tiles.at(p / TILE);
+  });
+  return { tiles, image };
+};
+
+/** The same tile, keeping up to 64 drawings: its List type sets the capacity. */
+const WideTile = ({ tile, drawings }: { tile: Vec2; drawings: Drawing[] }) => {
+  "use gpu";
+  const tiled: List<Drawing, 64> = drawings.filter(({ shape }) => touches(shape, tile));
+  return <Drawings drawings={tiled} />;
+};
+
+export const wideTwoPass = (drawings: Drawing[]) => {
+  const tiles = compute([16, 16], (tile) => <WideTile tile={tile} drawings={drawings} />);
   const image = compute([256, 256], (p) => {
     "use gpu";
     return tiles.at(p / TILE);
