@@ -1,14 +1,25 @@
 import blackHole from "../examples/black-hole.tsx?raw";
+import bouquet from "../examples/bouquet.tsx?raw";
 import cards from "../examples/cards.tsx?raw";
+import drawings from "../examples/drawings.tsx?raw";
+import echoes from "../examples/echoes.tsx?raw";
 import flowers from "../examples/flowers.tsx?raw";
+import focus from "../examples/focus.tsx?raw";
 import fourFlowers from "../examples/four-flowers.tsx?raw";
+import garden from "../examples/garden.tsx?raw";
 import hello from "../examples/hello.tsx?raw";
 import holofoilDice from "../examples/holofoil-dice.tsx?raw";
 import infinitePong from "../examples/infinite-pong.tsx?raw";
+import meadow from "../examples/meadow.tsx?raw";
 import misprint from "../examples/misprint.tsx?raw";
+import paper from "../examples/paper.tsx?raw";
+import paperFlowers from "../examples/paper-flowers.tsx?raw";
+import pond from "../examples/pond.tsx?raw";
 import rayMarching from "../examples/ray-marching.tsx?raw";
 import spaced from "../examples/spaced.tsx?raw";
+import stickers from "../examples/stickers.tsx?raw";
 import voxelFlow from "../examples/voxel-flow.tsx?raw";
+import wildflowers from "../examples/wildflowers.tsx?raw";
 
 import { slug } from "./links";
 
@@ -30,6 +41,8 @@ export interface Example {
 export const modules: Record<string, string> = {
   "./flowers": flowers,
   "./cards": cards,
+  "./drawings": drawings,
+  "./paper": paper,
 };
 
 /** The names of the modules `text` imports: `./flowers`. */
@@ -83,6 +96,61 @@ export const examples: Example[] = [
     name: "Misprint",
     title: "Misprint: four inks that multiply",
     source: misprint,
+  },
+  {
+    id: "echoes",
+    name: "Echoes",
+    title: "Echoes: one distance, many bands",
+    source: echoes,
+  },
+  {
+    id: "stickers",
+    name: "Stickers",
+    title: "Stickers: one shape, grown, shrunk and moved",
+    source: stickers,
+  },
+  {
+    id: "garden",
+    name: "Garden",
+    title: "Garden: four kinds of closures, one array",
+    source: garden,
+  },
+  {
+    id: "wildflowers",
+    name: "Wildflowers",
+    title: "Wildflowers: flowers sown from a seed, layer by layer",
+    source: wildflowers,
+  },
+  {
+    id: "meadow",
+    name: "Meadow",
+    title: "Meadow: two passes, a tile keeps what reaches it",
+    source: meadow,
+  },
+  {
+    id: "bouquet",
+    name: "Bouquet",
+    title: "Bouquet: a tile knows what covers it, and skips what it hides",
+    source: bouquet,
+  },
+  {
+    id: "focus",
+    name: "Focus",
+    title: "Focus: three passes, the lens is a closure, press to focus",
+    source: focus,
+  },
+  {
+    id: "paper-flowers",
+    name: "Paper Flowers",
+    title:
+      "Paper Flowers: in 3D, a tile marches a cone, its pixels go on from there",
+    source: paperFlowers,
+  },
+  {
+    id: "pond",
+    name: "Pond",
+    title: "Pond: the water stays on the GPU, press to ripple",
+    source: pond,
   },
   {
     id: "infinite-pong",
