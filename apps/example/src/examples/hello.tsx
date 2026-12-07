@@ -1,4 +1,5 @@
 import {
+  color,
   compute,
   length,
   mix,
@@ -52,7 +53,7 @@ export const render = ({ time, width, height, scale }: RenderContext) => {
   const drawings: Drawing[] = [
     {
       shape: circle({ c: vec2(960 + 200 * Math.cos(time), 540), r: 270 }),
-      shade: gradient({ start: vec4(0, 1, 1, 1), end: vec4(1, 0, 1, 1) }),
+      shade: gradient({ start: color("cyan"), end: color("magenta") }),
     },
   ];
   return compute([width, height], () => <Drawings drawings={drawings} scale={scale} />);
