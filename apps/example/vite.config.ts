@@ -139,8 +139,8 @@ export default defineConfig(({ command }) => ({
   plugins: [react(), playground(), precompiled()],
   resolve: {
     alias: {
-      "retine/jsx-runtime": path.join(retine, "jsx-runtime.ts"),
-      "retine": path.join(retine, "index.ts"),
+      "@wcandillon/retine/jsx-runtime": path.join(retine, "jsx-runtime.ts"),
+      "@wcandillon/retine": path.join(retine, "index.ts"),
     },
   },
   server: {

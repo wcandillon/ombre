@@ -4,8 +4,10 @@ import {
   floor,
   fract,
   length,
+  max,
   mix,
   normalize,
+  pow,
   saturate,
   sin,
   smoothstep,
@@ -15,13 +17,20 @@ import {
   vec4,
   type Grid,
   type Vec2,
-} from "retine";
+} from "@wcandillon/retine";
 
 // Gray-Scott reaction-diffusion: two chemicals, A and B, that diffuse and
 // react. A cell holds their concentrations as (a, b).
-const N = 128;
-const FEED = 0.055;
-const KILL = 0.062;
+const N = 256;
+
+// The feed and kill rates change across the grid, so that each region grows
+// its own pattern: spots on the left, then worms, then mazes at the bottom
+// right.
+const rates = (cell: Vec2) => {
+  "use gpu";
+  const uv = cell / N;
+  return vec2(mix(0.03, 0.046, uv.x), mix(0.064, 0.0595, uv.y));
+};
 
 const random = (cell: Vec2) => {
   "use gpu";
@@ -32,9 +41,9 @@ const random = (cell: Vec2) => {
 const seed = () =>
   compute([N, N], (cell) => {
     "use gpu";
-    const blob = step(length(cell - N / 2), 6);
+    const blob = step(length(cell - N / 2), 8);
     // A few squares of 4 by 4 cells: a single cell of B would die out.
-    const specks = step(0.985, random(floor(cell / 4)));
+    const specks = step(0.98, random(floor(cell / 4)));
     return vec2(1, saturate(blob + specks));
   });
 
@@ -59,36 +68,62 @@ const react = (state: Grid<Vec2>) =>
       0.05;
     const a = here.x;
     const b = here.y;
+    const { x: feed, y: kill } = rates(cell);
     const reaction = a * b * b;
     return vec2(
-      a + spread.x - reaction + FEED * (1 - a),
-      b + 0.5 * spread.y + reaction - (KILL + FEED) * b,
+      a + spread.x - reaction + feed * (1 - a),
+      b + 0.5 * spread.y + reaction - (kill + feed) * b,
     );
   });
 
-// The picture: B as a height field, lit from the side.
+// B between the centers of the four nearest cells: the picture is larger than
+// the grid, and stays smooth.
+const bAt = (state: Grid<Vec2>, at: Vec2) => {
+  "use gpu";
+  const q = at - 0.5;
+  const i = floor(q);
+  const f = fract(q);
+  const top = mix(state.at(i).y, state.at(i + vec2(1, 0)).y, f.x);
+  const bottom = mix(state.at(i + vec2(0, 1)).y, state.at(i + vec2(1, 1)).y, f.x);
+  return mix(top, bottom, f.y);
+};
+
+// The picture: B as a glossy relief, lit from the top left.
 // `size` is the side of the picture, in pixels.
 const show = (state: Grid<Vec2>, size: number) =>
   compute([size, size], (p) => {
     "use gpu";
-    const cell = (p * N) / size;
-    const b = state.at(cell).y;
+    const at = ((p + 0.5) * N) / size;
+    const b = bAt(state, at);
     const slope = vec2(
-      state.at(cell + vec2(1, 0)).y - state.at(cell - vec2(1, 0)).y,
-      state.at(cell + vec2(0, 1)).y - state.at(cell - vec2(0, 1)).y,
+      bAt(state, at + vec2(0.5, 0)) - bAt(state, at - vec2(0.5, 0)),
+      bAt(state, at + vec2(0, 0.5)) - bAt(state, at - vec2(0, 0.5)),
     );
-    const n = normalize(vec3(slope * -4, 1));
-    const light = saturate(dot(n, normalize(vec3(-0.5, -0.6, 0.7))));
-    const ink = mix(vec3(0.96, 0.94, 0.88), vec3(0.1, 0.25, 0.45), smoothstep(0.1, 0.35, b));
-    return vec4(ink * (0.55 + 0.6 * light), 1);
+    const n = normalize(vec3(slope * -6, 1));
+    const light = normalize(vec3(-0.5, -0.6, 0.7));
+    const view = vec3(0, 0, 1);
+    const half = normalize(light + view);
+
+    // From the deep background, to teal, to a warm crest.
+    const t = smoothstep(0.08, 0.38, b);
+    let ink = mix(vec3(0.03, 0.04, 0.1), vec3(0.0, 0.45, 0.55), smoothstep(0, 0.6, t));
+    ink = mix(ink, vec3(1, 0.78, 0.45), smoothstep(0.55, 1, t));
+
+    const diffuse = 0.35 + 0.75 * saturate(dot(n, light));
+    const gloss = pow(max(dot(n, half), 0), 48) * smoothstep(0.1, 0.4, t);
+    const rim = pow(1 - n.z, 2) * 2.5;
+    const col = ink * diffuse + vec3(gloss * 0.8) + vec3(0.3, 0.6, 0.8) * rim * t;
+    // Darker at the corners.
+    const r = length(p / size - 0.5);
+    return vec4(col * (1 - 0.5 * r * r), 1);
   });
 
 let state: Grid<Vec2> | undefined;
 
 export const render = (_time?: number, _mouse?: unknown, size = 256) => {
   state ??= seed();
-  // Twelve steps of the simulation per frame: twelve passes, one kernel.
-  for (let i = 0; i < 12; i++) {
+  // Sixteen steps of the simulation per frame: sixteen passes, one kernel.
+  for (let i = 0; i < 16; i++) {
     state = react(state);
   }
   return show(state, size);

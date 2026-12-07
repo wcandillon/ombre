@@ -1,5 +1,5 @@
 ---
-title: Components and passes
+title: Components
 description: A function of props that a pass renders once per cell, and can hand to the next pass.
 ---
 
@@ -119,7 +119,7 @@ cells = next(cells);
 Nothing is read back between the passes. `cells.size` is the size of the grid, and `.at()` clamps to its edges.
 
 A simulation is then a few small functions, each a pass, called in a loop on the CPU.
-See the [examples](./examples.mdx): a fluid is twenty-five passes per frame.
+See the [Fluid example](https://wcandillon.github.io/retine/examples/fluid) in the playground: twenty-five passes per frame.
 
 ## This is not React
 

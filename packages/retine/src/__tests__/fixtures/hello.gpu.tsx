@@ -8,7 +8,7 @@ import {
   vec4,
   type Vec2,
   type Vec4,
-} from "retine";
+} from "@wcandillon/retine";
 
 // A contour is a function of a position that returns a distance.
 // A fill is a function of a position that returns a color.

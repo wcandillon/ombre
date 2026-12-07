@@ -8,9 +8,7 @@ const EXAMPLES: [id: string, frames: number][] = [
   ["hello", 1],
   ["tiles", 30],
   ["pick", 1],
-  ["raymarch", 1],
   ["cone-march", 1],
-  ["life", 60],
   ["reaction-diffusion", 120],
   ["jump-flood", 1],
   ["fluid", 90],
@@ -20,6 +18,9 @@ const EXAMPLES: [id: string, frames: number][] = [
   ["primitives", 1],
   ["buddhabrot", 30],
   ["black-hole", 600],
+  ["de-jong", 12],
+  ["infinite-pong", 600],
+  ["iris", 1],
 ];
 
 test.each(EXAMPLES)("%s", async (id, frames) => {

@@ -1,0 +1,146 @@
+---
+title: Debugging and portability
+description: "One module holds the whole program, so the whole program can be read, replayed and moved. What exists today, and what could."
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+A Rétine program is one module.
+It holds the CPU code, the GPU code, and every pass between them, and the compiler reads all of it before anything runs.
+Nothing is assembled from strings at run time, and no shader is loaded from elsewhere.
+
+That makes a program unusually easy to look into, and to move.
+This page lists what exists today, then what could be built on it.
+
+<Callout>
+  Each section starts with what exists today, checked against the code. The rest is marked as an opportunity: it is not built.
+</Callout>
+
+## One program, two halves
+
+<ProgramSplit />
+
+The compiler splits a module into two plain files.
+The CPU half is JavaScript: a closure is a record of what it captured, and a pass is a call to the runtime with its number.
+The GPU half, the [manifest](./manifest.mdx#the-manifest), is the WGSL of each pass and the layouts of what it reads and writes, as JSON.
+
+The runtime knows nothing else about a program.
+It writes the captures with a `DataView`, following the layouts, dispatches, and reads the results the same way.
+
+## Debugging today
+
+### Errors point at your code
+
+What the compiler refuses carries the place in your TypeScript, `file:line:col`, then the first line of the code it refused:
+
+```
+/path/to/scene.tsx:5:5 this statement is not supported on the GPU
+  try {} finally {}
+```
+
+A program that does not type-check stops the compilation with TypeScript's own diagnostics.
+
+When the GPU refuses a pass, the error names the pass and prints its WGSL with line numbers, so the line the driver complains about can be found.
+
+### Both halves can be read
+
+Nothing is hidden in the runtime: the two halves are the program.
+
+- The [playground](./hello-world.mdx#try-it-in-the-playground) shows the WGSL of each pass and the JavaScript left on the CPU, next to the picture.
+- The tests write both halves of every program they compile to `packages/retine/.retine/`: `tiles.mjs`, `tiles.pass0.wgsl`, `tiles.pass1.wgsl`.
+
+### Captures are plain data
+
+On the CPU, a closure runs none of its body. `circle({ c, r })` is
+
+```js
+{ $closure: 1, captures: { c: { x: 128, y: 128 }, r: 64 } }
+```
+
+A scene is an array of such records. It can be logged, compared, or saved as JSON.
+
+### The runtime can be watched
+
+- `trace.passes`: when it is an array, every pass that runs is added to it, with its kernel, the grid it computed, and whether the GPU refused it. The playground sets it for each frame.
+- `stats` counts the shader modules created and the passes dispatched. The tests read it, to check that a new scene compiles nothing.
+- Awaiting a grid reads it back on the CPU. `values` holds each cell, decoded by its layout; `data` holds the raw floats when a cell is an `f32`, a `vec2f` or a `vec4f`.
+
+```ts
+import { trace } from "@wcandillon/retine";
+
+trace.passes = [];
+const image = await render(time);
+for (const { kernel, grid } of trace.passes) {
+  const { values } = await grid;
+  console.log(kernel, values.slice(0, 4));
+}
+```
+
+### Tests run headless, on a real GPU
+
+The tests run in Node, through Dawn (the [`webgpu`](https://www.npmjs.com/package/webgpu) package), on the machine's GPU: Metal or Vulkan.
+They compare each picture to a PNG baseline, and leave a `.diff.png` when one differs.
+`DAWN_DUMP=1` prints every shader as the driver gets it, in MSL on a Mac.
+
+See [CONTRIBUTING.md](https://github.com/wcandillon/retine/blob/main/CONTRIBUTING.md#the-tests).
+
+## Debugging: opportunities
+
+### Run a pass on the CPU
+
+Today, GPU code does not run on the CPU (see [Limits](./limits.mdx#types-and-tooling)).
+But a `"use gpu"` function is TypeScript, and the compiler already walks its body statement by statement, each expression with its type.
+It could write the same body a second time, as JavaScript.
+
+<KernelOnCpu />
+
+That opens two things:
+
+- **Step through one pixel.** Run the kernel for `p = (128, 96)` only, with breakpoints and `console.log`, in the debugger you already use.
+- **Compare the two sides.** Run a small grid on both, and report the first cell where they differ. A wrong WGSL translation would show up as a difference; a wrong formula would not, but it could then be debugged on the CPU.
+
+The pieces are known: the vector operators become calls, a closure call becomes a lookup on `$closure`, and numbers are rounded to `f32` with `Math.fround` so both sides compute the same thing.
+WASM would be the faster target, for whole grids.
+
+### Record and replay a frame
+
+What a pass needs is its WGSL, its layouts, its size, and the bytes the runtime wrote.
+The runtime has all four in hand when it dispatches.
+Saving them gives a file that reproduces a frame without the app: to attach to a bug report, to run on another device, or to keep as a test.
+
+### Draw the pass graph
+
+The manifest knows each kernel and what it reads: arrays it uploads, grids of earlier passes, buffers those grids point into.
+The CPU decides the sizes and how many passes run, and `trace.passes` records them.
+Together, they are the graph of a frame.
+
+<PassGraph />
+
+A view could draw it, and open any grid in it.
+The playground already shows any pass a program returns, as colors or as one color per component; it would be the same, for every pass.
+
+### Map WGSL back to TypeScript
+
+The compiler writes the WGSL from the syntax tree of your program, so it knows which node each line came from.
+It could keep that as a source map.
+An error from the driver, or a line of WGSL in the playground, could then point at the TypeScript that produced it.
+
+## Portability
+
+<Portability />
+
+### Today
+
+The output of the compiler is static: a JavaScript module, and a manifest of WGSL and JSON.
+The runtime asks its host for one thing, a `GPUDevice`, given once with `configure({ device })`, and the WebGPU globals such as `GPUBufferUsage`.
+
+- **Browsers** with WebGPU: the playground, and the eye on the home page of this site.
+- **Node**, through Dawn: every test.
+
+The compiler needs Node, but only when the app is built. What it outputs does not.
+
+### Opportunities
+
+- **Other WebGPU hosts.** Deno has WebGPU, built on wgpu. React Native has [react-native-wgpu](https://github.com/wcandillon/react-native-webgpu), built on Dawn. A native app can embed Dawn or wgpu directly, and read the manifest as JSON. None of these is tried yet. A host that does not expose the WebGPU globals would need the runtime to take them from the device instead.
+- **A CPU backend.** The JavaScript or WASM kernels of the section above could also be a fallback where there is no WebGPU, or render on a server without a GPU. It would be slower, and give the same pixels.
+- **Other shading languages.** WGSL is not the end of the road. Dawn's Tint and wgpu's Naga already translate it to MSL, HLSL and SPIR-V: that is how Dawn runs it today, in Node and in Chrome. A manifest could be translated ahead of time, for a Metal, Direct3D or Vulkan app that has no WebGPU. The compiler could also write another language directly: it reads a program from TypeScript's syntax tree, not from WGSL.

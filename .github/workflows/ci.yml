@@ -30,7 +30,7 @@ jobs:
           node-version: 22
       - run: corepack enable
       - run: yarn install --immutable
-      - run: yarn workspace retine test
+      - run: yarn workspace @wcandillon/retine test
       - name: The pictures that differ
         if: failure()
         uses: actions/upload-artifact@v4

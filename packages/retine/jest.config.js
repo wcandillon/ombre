@@ -9,8 +9,8 @@ module.exports = {
   setupFilesAfterEnv: ["./src/__tests__/setup/index.ts"],
   // A compiled program imports the language by its name.
   moduleNameMapper: {
-    "^retine$": "<rootDir>/src/index.ts",
-    "^retine/jsx-runtime$": "<rootDir>/src/jsx-runtime.ts",
+    "^@wcandillon/retine$": "<rootDir>/src/index.ts",
+    "^@wcandillon/retine/jsx-runtime$": "<rootDir>/src/jsx-runtime.ts",
   },
   transform: {
     "^.+\\.(ts|tsx)$": [

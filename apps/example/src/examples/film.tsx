@@ -24,7 +24,7 @@ import {
   type Grid,
   type Vec3,
   type Vec4,
-} from "retine";
+} from "@wcandillon/retine";
 
 // Film membranes: a fluid surface made of oriented particles. Each particle
 // has a position and a director, the normal of the film it belongs to. They

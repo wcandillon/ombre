@@ -15,7 +15,7 @@ import {
   vec3,
   vec4,
   type Vec2,
-} from "retine";
+} from "@wcandillon/retine";
 
 // Ghosted O: a ring, blurred more and more towards the bottom of the picture,
 // with its red and blue channels sliding sideways against the green one, and

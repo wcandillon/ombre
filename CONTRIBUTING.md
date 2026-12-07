@@ -1,0 +1,60 @@
+# Contributing to Rétine
+
+The repository is a yarn workspace.
+
+```sh
+yarn                          # install
+yarn test                     # the tests, on the GPU
+yarn workspace example dev    # the playground
+yarn workspace docs dev       # the documentation
+yarn tsc                      # type-check everything
+yarn lint
+```
+
+| Folder | What it is |
+| --- | --- |
+| `packages/retine` | The language, its compiler and its runtime |
+| `apps/example` | The playground: an editor, a canvas, and the generated WGSL |
+| `apps/docs` | The documentation |
+
+## The package
+
+| File | What it is |
+| --- | --- |
+| [`language.ts`](packages/retine/src/language.ts) | What a program imports: types, constructors, and stand-ins for what only the GPU does |
+| [`compiler.ts`](packages/retine/src/compiler.ts) | Reads a module with TypeScript's type checker and splits it in two |
+| [`layout.ts`](packages/retine/src/layout.ts) | Sizes, alignments and offsets, with WGSL's rules for storage buffers |
+| [`runtime.ts`](packages/retine/src/runtime.ts) | What the CPU half calls: it uploads what a pass captured and reads what it computed |
+| [`unplugin.ts`](packages/retine/src/unplugin.ts) | The bundler plugin: it picks the files that are programs and hands each one to the compiler |
+
+The compiler is written against the TypeScript compiler API.
+The `typescript` package it imports is [tsover](https://github.com/software-mansion/tsover), a fork of TypeScript that adds operator overloading, installed under the name `typescript` (`"typescript": "npm:tsover@^5.9.11"`).
+
+What the compiler does to a module, and what each type becomes, is in the documentation: [Compiler](https://wcandillon.github.io/retine/docs/compiler) and [Types](https://wcandillon.github.io/retine/docs/types).
+
+## The tests
+
+The tests compile programs and run them on a real GPU, in Node, through Dawn (the [`webgpu`](https://www.npmjs.com/package/webgpu) package).
+`src/__tests__/fixtures` holds programs written for the tests; every example of the playground runs too.
+Pictures are compared to PNG baselines in `packages/retine/snapshots`.
+
+```sh
+yarn workspace @wcandillon/retine test
+UPDATE_SNAPSHOT=1 yarn workspace @wcandillon/retine test   # rewrite the baselines
+DAWN_DUMP=1 yarn workspace @wcandillon/retine test         # print every shader as the driver gets it
+```
+
+When a picture differs, the test leaves a `.test.png` and a `.diff.png` next to the baseline.
+Both halves of every compiled program are written to `packages/retine/.retine/`, to be read when a test fails.
+
+## Adding an example
+
+1. Write it in `apps/example/src/examples/<id>.tsx`, exporting `render(time, mouse, size)`.
+2. List it in `apps/example/src/lib/examples.ts`: its name gives its link.
+3. Add it to `src/__tests__/Examples.test.ts`, and run the tests with `UPDATE_SNAPSHOT=1`.
+
+## The site
+
+The documentation and the playground are deployed as one static site on GitHub Pages.
+The playground compiles its examples with the build. The home page of the documentation runs the Iris example: `scripts/programs.ts` compiles it before Next builds the site.
+The pictures of its three cards are copies of test baselines, in `apps/docs/public/images/examples`.

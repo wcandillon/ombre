@@ -1,6 +1,12 @@
 {
-  "name": "retine",
+  "name": "@wcandillon/retine",
   "version": "0.0.0-development",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wcandillon/retine.git",
+    "directory": "packages/retine"
+  },
+  "homepage": "https://wcandillon.github.io/retine/",
   "main": "dist/index.js",
   "module": "dist/index.mjs",
   "types": "dist/index.d.ts",
@@ -49,9 +55,14 @@
   "files": [
     "dist"
   ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "sideEffects": false,
   "scripts": {
     "build": "tsup",
+    "prepack": "cp ../../README.md README.md",
     "dev": "tsup --watch",
     "test": "node --experimental-vm-modules ../../node_modules/.bin/jest -i --forceExit",
     "lint": "eslint . --ext .ts,.tsx --max-warnings 0 --cache --fix",

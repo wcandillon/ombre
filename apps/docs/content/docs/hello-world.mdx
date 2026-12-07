@@ -1,0 +1,225 @@
+---
+title: Hello World
+description: Install Rétine, and draw a circle with a closure that crosses from the CPU to the GPU.
+---
+
+Rétine is a small language inside TypeScript, compiled ahead of time to JavaScript and WGSL.
+You write one program: part of it runs on the CPU, part of it on the GPU, and a function made on one side can be called on the other.
+
+## Install
+
+```sh
+npm install @wcandillon/retine
+```
+
+## A first program
+
+A program is one file. This one draws a circle:
+
+![A circle filled with a gradient](/images/circle.png)
+
+```tsx
+// hello.tsx
+import {
+  compute,
+  length,
+  mix,
+  saturate,
+  useCompute,
+  vec2,
+  vec4,
+  type Vec2,
+  type Vec4,
+} from "@wcandillon/retine";
+
+// A shape is a function of a position that returns a distance.
+// A shade is a function of a position that returns a color.
+type Shape = (p: Vec2) => number;
+type Shade = (uv: Vec2) => Vec4;
+
+interface Drawing {
+  shape: Shape;
+  shade: Shade;
+}
+
+// Closures: the props are bound on the CPU, the position on the GPU.
+const circle = ({ c, r }: { c: Vec2; r: number }): Shape => (p) => {
+  "use gpu";
+  return length(p - c) - r;
+};
+
+const gradient = ({ start, end }: { start: Vec4; end: Vec4 }): Shade => (uv) => {
+  "use gpu";
+  return mix(start, end, uv.x);
+};
+
+// A component: it runs once per pixel, in the pass that renders it.
+const Drawings = ({ drawings }: { drawings: Drawing[] }) => {
+  "use gpu";
+  const { p, screen } = useCompute();
+  let dst = vec4(1, 1, 1, 1);
+  for (const { shape, shade } of drawings) {
+    dst = mix(dst, shade(p / screen), saturate(0.5 - shape(p)));
+  }
+  return dst;
+};
+
+// Called on the CPU. The scene is data.
+export const render = () => {
+  const drawings: Drawing[] = [
+    {
+      shape: circle({ c: vec2(128, 128), r: 64 }),
+      shade: gradient({ start: vec4(0, 1, 1, 1), end: vec4(1, 0, 1, 1) }),
+    },
+  ];
+  return compute([256, 256], () => <Drawings drawings={drawings} />);
+};
+```
+
+It has three parts.
+
+### A closure
+
+`circle({ c, r })` is called on the CPU, with a center and a radius.
+The function it returns is marked `"use gpu"`: it runs on the GPU, once per pixel.
+It is a closure: it remembers `c` and `r`, and takes them with it across the boundary.
+
+Two parameter lists, two computers: `{ c, r }` is bound on the CPU, `p` on the GPU.
+
+### A component
+
+`Drawings` is a function of props, marked `"use gpu"`.
+`useCompute()` gives it the pixel it runs for: `p` is its center, `screen` the size of the picture.
+It loops over the scene, and calls each closure.
+
+### A pass
+
+`compute` runs a function on the GPU, once per cell of a grid: here, the 256 by 256 pixels of the picture.
+What it computes is a [`Grid`](./types.mdx#grids), here a `Grid<Vec4>`: one color per cell, kept on the GPU until it is read.
+That function returns an element, `<Drawings drawings={drawings} />`, and the pass renders it.
+`drawings` is used from the CPU code around it, so it is captured and uploaded when the pass runs.
+
+## Setting up a project
+
+To run the program above, Rétine requires:
+
+- **WebGPU, where the app runs.** A program runs as compute passes on a `GPUDevice`: in a browser that has WebGPU, or in Node through Dawn (the [`webgpu`](https://www.npmjs.com/package/webgpu) package).
+- **Node, where the app is built.** The compiler uses TypeScript's type checker, so programs are compiled ahead of time. What it outputs is plain JavaScript and WGSL, and needs neither Node nor TypeScript.
+- **A bundler**, to compile programs with the build: Vite, Rollup, Rolldown, esbuild, webpack, Rspack or Farm. Without one, [call the compiler yourself](./compiler.mdx#without-a-bundler).
+- **tsover as your TypeScript**, for operators on vectors to type-check in your editor.
+
+### TypeScript
+
+A program writes `p - c` on vectors. For that to type-check in your editor, use [tsover](https://tsover.swmansion.com/), a TypeScript that supports operator overloading:
+
+```json
+{ "devDependencies": { "typescript": "npm:tsover@^5.9.11" } }
+```
+
+If the rest of your app uses React's JSX, start each program with `/** @jsxImportSource @wcandillon/retine */`.
+
+### The bundler plugin
+
+The plugin compiles programs when your app is built:
+
+```ts
+// vite.config.ts
+import { defineConfig } from "vite";
+import { vite as retine } from "@wcandillon/retine/unplugin";
+
+export default defineConfig({ plugins: [retine()] });
+```
+
+[Compiler](./compiler.mdx#the-bundler-plugin) has the other bundlers, and which files the plugin compiles.
+
+### On the screen
+
+The runtime does not create a device. Give it one before the first pass runs, then await a pass to read its result back on the CPU.
+For a pass of colors, `data` holds them as floats, four per pixel, row by row:
+
+```ts
+// main.ts
+import { configure } from "@wcandillon/retine";
+
+import { render } from "./hello";
+
+const adapter = await navigator.gpu.requestAdapter();
+configure({ device: await adapter!.requestDevice() });
+
+const { width, height, data } = await render();
+
+const pixels = new ImageData(width, height);
+data!.forEach((value, i) => {
+  pixels.data[i] = value * 255;
+});
+document.querySelector("canvas")!.getContext("2d")!.putImageData(pixels, 0, 0);
+```
+
+`main.ts` is plain TypeScript: the plugin compiles `hello.tsx`, and leaves the modules that import it as they are.
+
+Reading back is the short way to a picture, not the fast one.
+The [playground](#try-it-in-the-playground) draws a pass straight from its GPU buffer.
+
+## The scene is data
+
+Give `render` the time, and the circle moves:
+
+```tsx
+export const render = (time: number) => {
+  const drawings: Drawing[] = [
+    {
+      shape: circle({ c: vec2(128 + 48 * Math.cos(time), 128), r: 64 }),
+      shade: gradient({ start: vec4(0, 1, 1, 1), end: vec4(1, 0, 1, 1) }),
+    },
+  ];
+  return compute([256, 256], () => <Drawings drawings={drawings} />);
+};
+```
+
+Every frame makes new closures, and a pass uploads them.
+Nothing is recompiled: the shader was written once, when the app was built.
+A second circle is one more item in the array. A new kind of shape, a box for instance, is a new shader.
+
+## Try it in the playground
+
+The [playground](https://wcandillon.github.io/retine/examples/hello-world) has every example, next to the picture it draws.
+The tabs under the picture show what the compiler made of it: the WGSL of each pass, and the JavaScript left on the CPU.
+
+The site runs the examples as they were compiled when it was built.
+To edit them, run the playground locally: it compiles each program as you type, in its dev server, since the compiler needs TypeScript's type checker.
+
+```sh
+yarn workspace example dev
+```
+
+### A playground program
+
+A playground program exports `render(time, mouse, size)`:
+
+- `time` is in seconds.
+- `mouse` is the pointer over the picture: `{ x, y, down }`, in the picture's pixels from the top left.
+- `size` is the side of the picture, in device pixels. A program draws at that size for a sharp picture, or smaller when it cannot afford it.
+
+It returns a pass, or an object of passes to see several pictures side by side, each under its key:
+
+```tsx
+return { "What the pixels render": image, "What each tile kept": tiles };
+```
+
+A pass of colors (`Vec4`) is drawn straight from its GPU buffer: nothing is read back.
+A pass of elements is read back and drawn as one color per component.
+
+Each example has a link named after it, to share it: `/examples/hello-world`, `/examples/iris`.
+
+## Where to go next
+
+- **[Compiler](./compiler.mdx)**: how a program is compiled when your app is built, and what it becomes.
+- **[Use cases](./use-cases.mdx)**: what the language is good at, from tile binning to fluids.
+- **[Types](./types.mdx)**: the compiler reads the types of your program, so the layout of what crosses is never written twice.
+- **[Components](./components.mdx)**: a function of props that a pass renders, once per cell. A pass can hand the rest of the program to the next one.
+- **[Closures](./closures.mdx)**: how a function that captures values on the CPU gets called on the GPU.
+
+## Where it comes from
+
+Rétine started as a thought experiment: what would a shading language look like if it had been TypeScript from the start?
+It is the running version of that question, small enough to read in an afternoon.

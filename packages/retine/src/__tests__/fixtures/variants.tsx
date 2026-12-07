@@ -2,7 +2,7 @@
 // tile that picks which component its pixels render, and a kernel that captures
 // plain values.
 
-import { abs, compute, length, max, mix, saturate, useCompute, vec4, type Vec2, type Vec4 } from "retine";
+import { abs, compute, length, max, mix, saturate, useCompute, vec4, type Vec2, type Vec4 } from "@wcandillon/retine";
 
 type Shape = (p: Vec2) => number;
 type Shade = (uv: Vec2) => Vec4;

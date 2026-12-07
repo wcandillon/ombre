@@ -10,7 +10,7 @@ import {
   type Grid,
   type Vec2,
   type Vec4,
-} from "retine";
+} from "@wcandillon/retine";
 
 // A fluid, the way Jos Stam's "Stable Fluids" does it: every frame, the
 // velocity carries itself along, is made free of sources and sinks by solving

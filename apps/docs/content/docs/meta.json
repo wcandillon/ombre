@@ -2,14 +2,17 @@
   "title": "Documentation",
   "pages": [
     "---Getting Started---",
-    "intro",
-    "running",
-    "examples",
-    "---The Language---",
-    "closures",
-    "components",
-    "---Under the Hood---",
+    "hello-world",
     "compiler",
-    "limits"
+    "use-cases",
+    "---Language---",
+    "types",
+    "arrays",
+    "components",
+    "limits",
+    "---Architecture---",
+    "closures",
+    "manifest",
+    "debugging-and-portability"
   ]
 }

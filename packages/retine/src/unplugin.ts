@@ -5,7 +5,7 @@
 //
 // Which files are programs:
 // - a file named `*.gpu.ts` or `*.gpu.tsx`, always;
-// - any other script that imports from "retine" and has a "use gpu" directive.
+// - any other script that imports from "@wcandillon/retine" and has a "use gpu" directive.
 //   Both are needed: TypeGPU uses the same directive.
 
 import { createUnplugin } from "unplugin";

@@ -1,68 +1,126 @@
 ---
-title: How it compiles
-description: One module in, two halves out, and a layout for everything that crosses.
+title: Compiler
+description: How programs are compiled when your app is built, and what the compiler makes of a module.
 ---
 
-The compiler reads a module with TypeScript's own type checker and splits it in two.
+The compiler reads a module with TypeScript's type checker and splits it in two: JavaScript for the CPU, and one WGSL module per pass for the GPU.
 
-## The CPU half
+It runs ahead of time, in Node, when your app is built.
+What it outputs is static, and needs neither Node nor TypeScript: nothing is compiled while the app runs.
 
-It is your module, as JavaScript, where everything meant for the GPU is gone:
+## The bundler plugin
 
-```js
-const circle = ({ c, r }) => __gpu.closure(1, { c, r });
-const Drawings = __gpu.gpuOnly();
+The plugin calls the compiler when the bundler loads a program:
 
-export const twoPass = (drawings) => {
-  const tiles = __gpu.compute(1, { drawings });
-  const image = __gpu.compute(2, { tiles });
-  return { tiles, image };
-};
+```ts
+// vite.config.ts
+import { defineConfig } from "vite";
+import { vite as retine } from "@wcandillon/retine/unplugin";
+
+export default defineConfig({ plugins: [retine()] });
 ```
 
-- A closure became a record of what it captured.
-- A component became a placeholder: it only exists on the GPU.
-- A call to `compute` became the number of a pass, with what its kernel captured.
+`@wcandillon/retine/unplugin` has one export per bundler: `vite`, `rollup`, `rolldown`, `esbuild`, `webpack`, `rspack` and `farm`.
+The plugin runs before the others, which would strip the types the compiler reads.
 
-## The GPU half
+### Which files are compiled
 
-One WGSL module per pass. Each contains the kernel, the components the pass renders, the closures it can call, and nothing else.
-The tile pass above has `Tile` and the shapes. It has no `Drawings` and no shade: it never calls them.
+A program is one file. The plugin compiles a file when:
+
+- it is named `*.gpu.ts` or `*.gpu.tsx`, or
+- it imports from `@wcandillon/retine` and has a `"use gpu"` directive. The import is required: TypeGPU uses the same directive.
+
+The components and closures a program's passes run are declared in that file. Other modules import what it exports, and the plugin leaves them as they are.
+Files in `node_modules` are never compiled. `include` and `exclude` take regular expressions to narrow the search further:
+
+```ts
+retine({ exclude: /\.test\.tsx?$/ });
+```
+
+A program can take its types from other modules.
+The plugin watches them: when one changes, the layouts may change too, and the program is compiled again.
+
+## From one module to two halves
+
+A module goes through four steps.
+
+1. **Type check.** The program is checked by [tsover](https://tsover.swmansion.com/), a TypeScript with operator overloading, so `p - c` is a `Vec2`. A type error stops the compilation, with TypeScript's own message.
+2. **Collect.** One walk over the module finds the calls to `compute` (each one is a pass), the `"use gpu"` functions at the top of the module (functions and components), and the `"use gpu"` functions inside a CPU function (closures). What a closure or a kernel uses from the function around it is captured. Constants of the module are not: they are pasted into the shader.
+3. **Write the WGSL of each pass.** Starting from the kernel, the compiler writes what the kernel can reach, and nothing else. A function is compiled the first time it is called, once per set of argument types.
+4. **Write the JavaScript.** The module is emitted as TypeScript would emit it, except that every closure becomes the record of what it captured, every GPU function a placeholder, and every `compute` the number of its pass:
+
+```js
+const __gpu = __register({ kernels: [/* the WGSL and the layouts of each pass */] });
+
+const circle = ({ c, r }) => __gpu.closure(1, { c, r });
+const Tile = __gpu.gpuOnly();
+
+const tiles = __gpu.compute(0, { drawings }, [16, 16]);
+const image = await __gpu.compute(1, { tiles }, [256, 256]);
+```
+
+The object given to `__register` is the manifest: for each pass, its WGSL and the layouts of what it reads and writes.
+The runtime never sees a type. It writes what the CPU captured by following these layouts, and reads back what a pass computed the same way.
+
+The [playground](./hello-world.mdx#try-it-in-the-playground) shows both halves of every example.
 
 ## Layouts come from types
 
-Everything that crosses needs a layout: where each field sits in a buffer.
-The compiler derives it from the TypeScript type.
+Whatever crosses from one half to the other needs a layout: where each field sits in a buffer.
+You never write one. The compiler derives it from the types of your program, and hands the same answer to both halves.
 
-| In the program | On the GPU |
-| --- | --- |
-| `number` | `f32` |
-| `Vec2`, `Vec4` | `vec2f`, `vec4f` |
-| An object type | A struct, fields in order |
-| A function type | A record: a kind, then the captures of each kind |
-| An element | A record: a kind, then the props of each component |
-| An array | A buffer, or a list of indices into one |
+```tsx
+const circle = ({ c, r }: { c: Vec2; r: number }): Shape => (p) => {
+  "use gpu";
+  return length(p - c) - r;
+};
+```
 
-The runtime never sees your types. The compiler hands it the layouts, and it follows them to write what a pass captured and to read what a pass computed.
+`{ c: Vec2; r: number }` is written once. On the GPU, it is a struct:
 
-## Arrays
+```wgsl
+struct Shape_1 {
+  c: vec2f,
+  r: f32,
+}
+```
 
-An array captured from the CPU is uploaded as a buffer of any length.
-It takes no room inside a value: which buffer it is, is known when compiling.
+On the CPU, it is two offsets the runtime writes at: 0 for `c`, 8 for `r`.
+[Types](./types.mdx) has what each TypeScript type becomes.
 
-`filter` returns a view: a count and up to 16 indices into that buffer.
-A view is small and has a fixed size, so it can be a prop of an element and travel to the next pass.
+## What the compiler refuses
 
-A component is compiled once per kind of array it receives.
-That is why the same `Drawings` works for the whole scene and for the list of a tile.
+The language is a part of TypeScript: see [Limits](./limits.mdx).
+What the compiler refuses carries the place in your program, `file:line:col`, then the first line of the code it refused:
 
-## Between passes
+```
+/path/to/scene.tsx:5:5 this statement is not supported on the GPU
+  try {} finally {}
+```
 
-The second pass reads the elements the first one wrote.
-Those elements hold indices into the scene, so the second pass also binds the scene, the very buffer the first pass uploaded.
-The compiler works out which buffers a pass needs from the types of what it reads.
+A type that has no layout is refused the same way: a `string`, or an optional property.
 
-## What a pass renders
+```
+scene.tsx:12:5 the type string has no place on the GPU
+```
 
-A pass renders the element its kernel returns one step: it calls the component, and keeps what the component returns.
-If that is another element, it is kept as data, for a later pass to render.
+With the plugin, the bundler reports them as it reports any error of the build.
+
+## Without a bundler
+
+The plugin calls the compiler. It can also be called directly, in Node:
+
+```ts
+import { compile } from "@wcandillon/retine/compiler";
+
+const { js, manifest } = compile("/path/to/scene.tsx");
+```
+
+`js` is the CPU half, an ES module. It already contains the GPU half, `manifest`: loading it is all there is to do.
+This site compiles the eye on its home page that way, when it is built.
+
+## Under the hood
+
+- **[Closures](./closures.mdx)**: how a function crosses, and how it is called without function pointers.
+- **[Passes and the manifest](./manifest.mdx)**: what a pass binds, and what the runtime is given.
+- **[Debugging and portability](./debugging-and-portability.mdx)**: reading both halves, and where they can run.

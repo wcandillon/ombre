@@ -7,21 +7,24 @@ Rétine supports what its examples and tests use, and little more.
 
 ## The language
 
-- **Numbers are `f32`.** There are no integers in a program, loop counters included.
-- **Statements:** `const`, `let`, assignment, `if`, `for`, `while`, `for...of` over an array, `break`, `continue`, `return`.
-- **Expressions:** arithmetic and comparisons on numbers and vectors, `a ? b : c` (both sides are computed), calls, property access, JSX.
-- **Vectors:** `Vec2`, `Vec3`, `Vec4`, with their constructors and swizzles.
+- **Numbers are `f32`.** A value is an integer only when its type says so: `u32` or `i32`. A number written in the program, `1`, takes the type of what it meets. Anything else is converted with `u32()`, `i32()` or `f32()`.
+- **Statements:** `const`, `let`, assignment (`+=`, `&=`, `<<=`...), `++`, `--`, `if`, `switch`, `for`, `while`, `do...while`, `for...of` over an array or a tuple, `break`, `continue`, `return`.
+- **`switch`** becomes `if`... `else if`: its subject can be a number. A case ends with `break`, `return` or `continue`, and `default` comes last.
+- **Expressions:** arithmetic and comparisons on numbers and vectors, bit operators on integers, `a ? b : c` and `&&`, `||` (only the side that decides is computed), calls, property access, object literals, JSX.
+- **Vectors:** `Vec2`, `Vec3`, `Vec4`, with their constructors and swizzles. No integer vectors.
 - **Built-ins:** the usual ones of WGSL (`length`, `dot`, `normalize`, `mix`, `clamp`, `smoothstep`, `sin`, `exp`...), and `mod`.
-- **Arrays:** `for...of`, `filter` with a one-expression arrow, and `length`.
-- **No objects made on the GPU.** A function returns a number, a vector or an element.
+- **Arrays:** `a[i]`, `for...of`, `length`, and `map`, `filter`, `some`, `every`, `findIndex` and `reduce` with a one-expression arrow. `reduce` takes an initial value. `map` works on a tuple and on what `filter` kept, not on a whole array. There is no `find`: it could find nothing, and the GPU has no `undefined`. See [Arrays](./arrays.mdx).
+- **Tuples:** `[number, number]`, `[Vec2, Vec2]`... become a WGSL `array<T, N>`, held in place. Their items have one type. They are read with `t[i]`, `const [a, b] = t`, `for...of`, `length` and the methods of arrays, and written with `t[i] = x`.
+- **Objects:** an object literal is a struct, typed by TypeScript: `return { dist, material }`. It lists every field, and holds no array. A tuple literal, `[a, b]`, needs a tuple type.
+- **References:** an object passed to a function that changes it is passed as a pointer. A closure cannot change what it is passed, and what a pass captured cannot be changed.
 - **One module.** A program cannot import another program.
 
 ## Lists have a capacity
 
-A filtered list holds 16 items. The GPU allocates nothing, so the rest is dropped.
-On a dense scene this gives wrong pixels: one test documents it.
+A filtered array holds 16 items, unless a [`List` type](./arrays.mdx#choosing-the-capacity) gives another capacity. The GPU allocates nothing, so the rest is dropped.
+On a dense scene, 16 gives wrong pixels and 64 does not: two tests document it.
 
-A real version would count first, then allocate, in two dispatches.
+The capacity is chosen when compiling, for every cell. A real version could count first, then allocate what each cell needs, in two dispatches.
 
 ## Passes
 
@@ -33,7 +36,7 @@ A real version would count first, then allocate, in two dispatches.
 
 ## Closures and elements
 
-- A closure is made on the CPU. It cannot capture an array.
+- A closure is made on the CPU. It cannot capture an array, only a tuple. A function of the module, used as a value, is a closure that captured nothing.
 - An element is made on the GPU. JSX in CPU code is refused.
 - The kinds of a closure type are closed when compiling: a new kind is a new shader.
 

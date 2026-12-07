@@ -4,7 +4,7 @@
 
 export type Layout =
   | {
-      t: "f32" | "u32" | "vec2f" | "vec3f" | "vec4f";
+      t: "f32" | "u32" | "i32" | "vec2f" | "vec3f" | "vec4f";
       size: number;
       align: number;
     }
@@ -17,7 +17,25 @@ export type Layout =
   /** A closure or an element: which code (`kind`, a u32 at offset 0) and, for each kind, what it captured. */
   | { t: "union"; size: number; align: number; kinds: UnionKind[] }
   /** A list of indices into another buffer: a count, then `capacity` u32. */
-  | { t: "view"; size: number; align: number; capacity: number };
+  | { t: "view"; size: number; align: number; capacity: number }
+  /** Up to `capacity` items in place, after their count: what `filter` keeps of a tuple. */
+  | {
+      t: "list";
+      size: number;
+      align: number;
+      capacity: number;
+      /** Where the first item starts: after the count, at the alignment of an item. */
+      items: number;
+      element: Layout;
+    }
+  /** A tuple: `length` items in place, one stride apart. */
+  | {
+      t: "array";
+      size: number;
+      align: number;
+      length: number;
+      element: Layout;
+    };
 
 export interface UnionKind {
   /** The value of `kind` in the buffer; 0 is "nothing". */
@@ -33,10 +51,10 @@ export interface UnionKind {
 const roundUp = (value: number, to: number) => Math.ceil(value / to) * to;
 
 export const primitive = (
-  t: "f32" | "u32" | "vec2f" | "vec3f" | "vec4f",
+  t: "f32" | "u32" | "i32" | "vec2f" | "vec3f" | "vec4f",
 ): Layout => {
   // A vec3f takes 12 bytes and is aligned like a vec4f.
-  const size = { f32: 4, u32: 4, vec2f: 8, vec3f: 12, vec4f: 16 }[t];
+  const size = { f32: 4, u32: 4, i32: 4, vec2f: 8, vec3f: 12, vec4f: 16 }[t];
   return { t, size, align: t === "vec3f" ? 16 : size };
 };
 
@@ -88,6 +106,30 @@ export const viewLayout = (capacity: number): Layout => ({
 
 /** The distance between two elements of an array of this layout. */
 export const stride = (layout: Layout) => roundUp(layout.size, layout.align);
+
+export const arrayLayout = (element: Layout, length: number): Layout => ({
+  t: "array",
+  size: stride(element) * length,
+  align: element.align,
+  length,
+  element,
+});
+
+/** The same placement as a struct { count: u32, items: array<T, capacity> }. */
+export const listLayout = (element: Layout, capacity: number): Layout => {
+  const asStruct = structLayout([
+    { name: "count", layout: primitive("u32") },
+    { name: "items", layout: arrayLayout(element, capacity) },
+  ]) as Extract<Layout, { t: "struct" }>;
+  return {
+    t: "list",
+    size: asStruct.size,
+    align: asStruct.align,
+    capacity,
+    items: asStruct.fields[1].offset,
+    element,
+  };
+};
 
 /** One pass, as the compiler hands it to the runtime. */
 export interface Kernel {

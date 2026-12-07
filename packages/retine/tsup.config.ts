@@ -1,7 +1,7 @@
 import { defineConfig } from "tsup";
 
 export default defineConfig({
-  // "retine" is what a program imports and what its CPU half
+  // "@wcandillon/retine" is what a program imports and what its CPU half
   // calls: it runs anywhere WebGPU does. The compiler is kept out of it: it
   // needs Node and TypeScript.
   entry: {

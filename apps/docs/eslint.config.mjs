@@ -6,6 +6,7 @@ export default [
       "node_modules/**",
       ".next/**",
       ".source/**",
+      "generated/**",
       "out/**",
       "next-env.d.ts",
       "*.config.js",

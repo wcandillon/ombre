@@ -1,6 +1,6 @@
 ---
 title: Closures
-description: A function that captures values on the CPU and runs on the GPU.
+description: How a function that captures values on the CPU gets called on the GPU, byte by byte.
 ---
 
 A closure is written as a function that returns a function.
@@ -28,7 +28,13 @@ On the CPU, calling `circle` runs none of your code. The compiler replaced the i
 const circle = ({ c, r }) => __gpu.closure(1, { c, r });
 ```
 
-On the GPU, the same closure is a record, and its body takes what it captured as a parameter:
+What it returns is a record, plain data:
+
+```js
+{ $closure: 1, captures: { c: { x: 128, y: 128 }, r: 64 } }
+```
+
+On the GPU, the same closure is a struct, and its body takes what it captured as a parameter:
 
 ```wgsl
 struct Shape_1 {
@@ -41,11 +47,14 @@ fn Shape_1_call(_env: Shape_1, _p0: vec2f, _ctx: Ctx) -> f32 {
 }
 ```
 
-The layout of that record comes from the types in your program: `{ c: Vec2; r: number }` is written once.
+The layout of that struct comes from the types in your program: `{ c: Vec2; r: number }` is written once.
 
-## Calling one
+## Function pointers
 
-A value of type `Shape` can be any shape. Calling it is a `switch` on which one it is:
+WGSL has no function pointers: a shader cannot hold the address of a function and call it.
+A closure is how Rétine gets the same thing: which function (its kind), and a `switch` on it where it is called.
+
+A value of type `Shape` can be any shape:
 
 ```tsx
 const box = ({ c, half }: { c: Vec2; half: Vec2 }): Shape => (p) => {
@@ -54,6 +63,27 @@ const box = ({ c, half }: { c: Vec2; half: Vec2 }): Shape => (p) => {
   return max(q.x, q.y);
 };
 ```
+
+Every closure of the module with the type `Shape` is a kind of `Shape`.
+The struct has a field per kind, holding the captures of that kind:
+
+```wgsl
+struct Shape {
+  kind: u32,
+  k1: Shape_1,
+  k2: Shape_2,
+}
+
+struct Shape_2 {
+  c: vec2f,
+  half: vec2f,
+}
+```
+
+WGSL has no unions either, so the kinds do not overlap: a `Shape` is as large as all its kinds together, 40 bytes here.
+A value fills the fields of its own kind, and leaves the others at zero.
+
+In your program you just write `shape(p)`. It is a `switch` on the kind, and each case calls the body of one closure, with its captures as a parameter:
 
 ```wgsl
 fn call_Shape(c: Shape, a0: vec2f, _ctx: Ctx) -> f32 {
@@ -65,16 +95,62 @@ fn call_Shape(c: Shape, a0: vec2f, _ctx: Ctx) -> f32 {
 }
 ```
 
-In your program you just write `shape(p)`.
+Kind 0 is no function at all: calling it returns zero.
 
-Every function of the module with the type `Shape` is a case of that `switch`.
+The set of functions a value can be is known when compiling. A call costs a `switch`, not an indirect jump.
 New props are data. A new kind of shape is a new case, so a new shader.
 
-## In a scene
+## From the record to the struct
+
+`$closure` is the number of the function in the module. A kind is its number in one type.
+The [manifest](./manifest.mdx#the-manifest) says which kind of `Shape` a `$closure` is, and where its captures go:
+
+| Offset | Holds | WGSL | Size |
+| --- | --- | --- | --- |
+| 0 | Which kind | `u32` | 4 |
+| 8 | `c`, if a circle | `vec2f` | 8 |
+| 16 | `r`, if a circle | `f32` | 4 |
+| 24 | `c`, if a box | `vec2f` | 8 |
+| 32 | `half`, if a box | `vec2f` | 8 |
+
+To write a circle, the runtime writes 1 at offset 0, `c` at 8 and `r` at 16. The bytes of the box stay at zero.
+
+## Functions as values
+
+A function of the module works too, wherever a function type is expected.
+It becomes one more kind of that type, one that captured nothing:
+
+```tsx
+const unit = (p: Vec2) => {
+  "use gpu";
+  return length(p) - 1;
+};
+
+const drawings = [unit, circle({ c: vec2(128, 128), r: 64 })]; // two kinds of Shape
+```
+
+```wgsl
+struct Shape_3 {
+  _pad: u32,
+}
+```
+
+WGSL has no empty struct, hence `_pad`.
+On the CPU, `unit` crosses as `{ $closure: 4, captures: {} }`. `$closure` counts across the module, a kind across one type: on the GPU, this is kind 3 of `Shape`.
+It can also be given to a variable on the GPU: `const shape: Shape = unit;`.
+
+## A drawing, byte by byte
 
 Closures are values. Put them in objects and arrays:
 
 ```tsx
+type Shade = (uv: Vec2) => Vec4;
+
+const gradient = ({ start, end }: { start: Vec4; end: Vec4 }): Shade => (uv) => {
+  "use gpu";
+  return mix(start, end, uv.x);
+};
+
 interface Drawing {
   shape: Shape;
   shade: Shade;
@@ -88,13 +164,30 @@ const drawings: Drawing[] = [
 ];
 ```
 
+With `circle` and `box` as the kinds of `Shape`, and `gradient` as the only kind of `Shade`, this is one item of `drawings` in its buffer:
+
+| Offset | Holds | WGSL | Size |
+| --- | --- | --- | --- |
+| 0 | `shape`: which kind | `u32` | 4 |
+| 8 | `c`, if a circle | `vec2f` | 8 |
+| 16 | `r`, if a circle | `f32` | 4 |
+| 24 | `c`, if a box | `vec2f` | 8 |
+| 32 | `half`, if a box | `vec2f` | 8 |
+| 48 | `shade`: which kind | `u32` | 4 |
+| 64 | `start` of the gradient | `vec4f` | 16 |
+| 80 | `end` of the gradient | `vec4f` | 16 |
+
+A `Drawing` takes 96 bytes. `shade` starts at 48 and not 40: it holds a `vec4f`, so it is aligned on 16.
+
 When a pass captures `drawings`, the array is uploaded as it is at that moment.
 Changing it afterwards changes nothing on the GPU.
 
 ## What a closure can capture
 
-- Numbers and vectors.
-- Other closures.
+- Numbers, integers and vectors.
+- Objects and tuples of them.
+- Other closures, and functions of the module.
 - Not an array, for now.
 
 Constants of the module are not captured: they are known when compiling, and pasted into the shader.
+[Types](./types.mdx) has the layout of each.

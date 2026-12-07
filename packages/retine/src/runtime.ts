@@ -63,6 +63,9 @@ const write = (
     case "u32":
       view.setUint32(at, value, true);
       return;
+    case "i32":
+      view.setInt32(at, value, true);
+      return;
     case "vec2f":
       view.setFloat32(at, value.x, true);
       view.setFloat32(at + 4, value.y, true);
@@ -96,6 +99,23 @@ const write = (
       write(view, at + kind.offset, kind.layout, closure.captures);
       return;
     }
+    case "array": {
+      const step = stride(layout.element);
+      for (let i = 0; i < layout.length; i++) {
+        write(view, at + i * step, layout.element, value[i]);
+      }
+      return;
+    }
+    case "list": {
+      const items = value as unknown[];
+      const count = Math.min(items.length, layout.capacity);
+      const step = stride(layout.element);
+      view.setUint32(at, count, true);
+      for (let i = 0; i < count; i++) {
+        write(view, at + layout.items + i * step, layout.element, items[i]);
+      }
+      return;
+    }
     case "view":
       throw new Error("a filtered list is made on the GPU");
   }
@@ -107,6 +127,8 @@ const read = (view: DataView, at: number, layout: Layout): unknown => {
       return view.getFloat32(at, true);
     case "u32":
       return view.getUint32(at, true);
+    case "i32":
+      return view.getInt32(at, true);
     case "vec2f":
       return { x: view.getFloat32(at, true), y: view.getFloat32(at + 4, true) };
     case "vec3f":
@@ -143,10 +165,23 @@ const read = (view: DataView, at: number, layout: Layout): unknown => {
         ? { component: kind.component, props: captured }
         : { $closure: kind.closure, captures: captured };
     }
+    case "array": {
+      const step = stride(layout.element);
+      return Array.from({ length: layout.length }, (_, i) =>
+        read(view, at + i * step, layout.element),
+      );
+    }
     case "view": {
       const count = Math.min(view.getUint32(at, true), layout.capacity);
       return Array.from({ length: count }, (_, i) =>
         view.getUint32(at + 4 + 4 * i, true),
+      );
+    }
+    case "list": {
+      const count = Math.min(view.getUint32(at, true), layout.capacity);
+      const step = stride(layout.element);
+      return Array.from({ length: count }, (_, i) =>
+        read(view, at + layout.items + i * step, layout.element),
       );
     }
   }

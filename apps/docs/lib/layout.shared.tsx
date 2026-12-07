@@ -11,7 +11,7 @@ export function baseOptions(): BaseLayoutProps {
     links: [
       {
         text: "Docs",
-        url: "/docs/intro",
+        url: "/docs/hello-world",
         active: "nested-url",
       },
       {

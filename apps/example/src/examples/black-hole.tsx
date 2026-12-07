@@ -27,7 +27,7 @@ import {
   type Vec2,
   type Vec3,
   type Vec4,
-} from "retine";
+} from "@wcandillon/retine";
 
 // A disk of particles around a spinning black hole. Each particle follows a
 // geodesic of the Kerr metric, integrated with Hamilton's equations. Rather

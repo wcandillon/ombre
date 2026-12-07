@@ -3,15 +3,17 @@
   "version": "0.0.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
-    "start": "next dev",
-    "build": "next build",
+    "dev": "yarn programs && next dev",
+    "start": "yarn programs && next dev",
+    "build": "yarn programs && next build",
     "serve": "serve out",
-    "tsc": "next typegen && tsc --noEmit",
+    "tsc": "yarn programs && next typegen && tsc --noEmit",
     "lint": "eslint . --ext .ts,.tsx --max-warnings 0 --cache --fix",
-    "lint:ci": "eslint . --ext .ts,.tsx --max-warnings 0 --cache"
+    "lint:ci": "eslint . --ext .ts,.tsx --max-warnings 0 --cache",
+    "programs": "jiti scripts/programs.ts"
   },
   "dependencies": {
+    "@wcandillon/retine": "workspace:^",
     "fumadocs-core": "16.19.7",
     "fumadocs-mdx": "15.6.4",
     "fumadocs-ui": "npm:@fumadocs/base-ui@16.19.7",
@@ -27,8 +29,10 @@
     "@types/node": "^22.13.9",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "@webgpu/types": "^0.1.55",
     "eslint": "9.35.0",
     "eslint-config-react-native-wcandillon": "4.0.1",
+    "jiti": "^2.7.0",
     "postcss": "^8.5.33",
     "serve": "^14.2.7",
     "tailwindcss": "^4.3.5",
