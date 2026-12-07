@@ -1,7 +1,13 @@
 "use client";
 
 import { Check, Clipboard } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import type { PlaygroundProgram } from "@/components/playground";
 import { type Grid, presenter, retine } from "@/lib/gpu";
@@ -128,22 +134,41 @@ const Copy = ({ text }: { text: string }) => {
   );
 };
 
-/** A pane's code, scrolling inside it. */
+/**
+ * A pane's code, scrolling inside it: from its end, with `atEnd`. A hidden
+ * pane has no height to scroll, so it goes to its end when first shown.
+ */
 const Code = ({
   children,
   hidden,
+  atEnd,
 }: {
   children: ReactNode;
   hidden?: boolean;
-}) => (
-  <div
-    hidden={hidden}
-    tabIndex={0}
-    className="shiki min-h-0 flex-1 overflow-auto py-3.5 text-[0.8125rem] focus-visible:outline-hidden"
-  >
-    {children}
-  </div>
-);
+  atEnd?: boolean;
+}) => {
+  const pane = useRef<HTMLDivElement>(null);
+  const shown = useRef(false);
+  useLayoutEffect(() => {
+    if (hidden || shown.current || !pane.current) {
+      return;
+    }
+    shown.current = true;
+    if (atEnd) {
+      pane.current.scrollTop = pane.current.scrollHeight;
+    }
+  }, [atEnd, hidden]);
+  return (
+    <div
+      ref={pane}
+      hidden={hidden}
+      tabIndex={0}
+      className="shiki min-h-0 flex-1 overflow-auto py-3.5 text-[0.8125rem] focus-visible:outline-hidden"
+    >
+      {children}
+    </div>
+  );
+};
 
 const bar =
   "flex h-9.5 shrink-0 items-center gap-1 overflow-x-auto border-b border-neutral-300 dark:border-neutral-700 px-4 text-sm text-fd-muted-foreground whitespace-nowrap";
@@ -156,6 +181,7 @@ export function PlaygroundFrame({
   tabs,
   still,
   alt,
+  atEnd,
 }: {
   program: PlaygroundProgram;
   file: string;
@@ -167,6 +193,8 @@ export function PlaygroundFrame({
   tabs: { label: string; code: ReactNode }[];
   still: string;
   alt: string;
+  /** Whether the program shows its end first. */
+  atEnd?: boolean;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const running = useProgram(canvas, program);
@@ -181,7 +209,7 @@ export function PlaygroundFrame({
           <span className="font-mono text-fd-foreground">{file}</span>
           <Copy text={text} />
         </div>
-        <Code>{source}</Code>
+        <Code atEnd={atEnd}>{source}</Code>
       </div>
       <div className="flex min-w-0 flex-col border-neutral-300 dark:border-neutral-700 [grid-area:result] md:border-b">
         <div className={bar}>
@@ -219,7 +247,7 @@ export function PlaygroundFrame({
           ))}
         </div>
         {tabs.map(({ label, code }, i) => (
-          <Code key={label} hidden={tab !== i}>
+          <Code key={label} hidden={tab !== i} atEnd={atEnd}>
             {code}
           </Code>
         ))}

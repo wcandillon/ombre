@@ -29,10 +29,13 @@ const code = (text: string, lang: "tsx" | "js" | "wgsl") =>
 export async function Playground({
   program,
   alt,
+  atEnd,
 }: {
   program: PlaygroundProgram;
   /** What the picture shows, for those who do not see it. */
   alt: string;
+  /** Whether the program shows its end first: where it comes together. */
+  atEnd?: boolean;
 }) {
   const { source, cpu, kernels } = PROGRAMS[program];
   const tabs = [
@@ -53,6 +56,7 @@ export async function Playground({
       tabs={tabs}
       still={`${basePath}/images/programs/${program}.png`}
       alt={alt}
+      atEnd={atEnd}
     />
   );
 }
