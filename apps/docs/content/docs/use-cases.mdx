@@ -209,7 +209,7 @@ The usual fix is to bin: a coarse pass decides, per tile of 16 by 16 pixels, whi
 [Forward+](https://takahiroharada.wordpress.com/wp-content/uploads/2015/04/forward_plus.pdf) does it with lights, and vector renderers such as [Vello](https://github.com/linebender/vello) with paths.
 
 By hand, it takes two shaders that agree on a buffer: the first one writes lists of indices into it, and the second one finds its list there.
-In Meadow, sixty flowers drift in the wind. The tile pass filters them, and returns what its pixels have to run:
+In Meadow, sixty flowers sway in a breeze. The tile pass filters them, and returns what its pixels have to run:
 
 ```tsx
 const Tile = ({ tile, drawings, grass, scale }: { tile: Vec2; drawings: Drawing[]; grass: Vec4; scale: number }) => {
@@ -230,7 +230,7 @@ const image = compute([width, height], (p) => {
 });
 ```
 
-![Sixty flowers on green grass](/images/examples/meadow.png)
+![Sixty paper flowers, each petal folded in two tones, on green grass](/images/examples/meadow.png)
 
 The playground also shows the first pass, one square per tile: white where a tile picked `Grass`, and a deeper blue the more drawings it kept.
 

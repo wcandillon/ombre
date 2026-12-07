@@ -1,3 +1,4 @@
+import bouquet from "../examples/bouquet.tsx?raw";
 import echoes from "../examples/echoes.tsx?raw";
 import flowers from "../examples/flowers.tsx?raw";
 import focus from "../examples/focus.tsx?raw";
@@ -83,6 +84,12 @@ export const examples: Example[] = [
     name: "Meadow",
     title: "Meadow: two passes, a tile keeps what reaches it",
     source: meadow,
+  },
+  {
+    id: "bouquet",
+    name: "Bouquet",
+    title: "Bouquet: a tile knows what covers it, and skips what it hides",
+    source: bouquet,
   },
   {
     id: "focus",

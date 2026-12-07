@@ -13,6 +13,7 @@ const EXAMPLES: [id: string, frames: number][] = [
   ["garden", 1],
   ["wildflowers", 1],
   ["meadow", 1],
+  ["bouquet", 1],
   ["focus", 1],
   ["paper-flowers", 1],
   ["pond", 120],

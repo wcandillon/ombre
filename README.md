@@ -141,6 +141,11 @@ In the [playground](https://wcandillon.github.io/retine/examples/hello-world) yo
 On the CPU, a closure becomes the record of what it captured. Calling `flower` runs none of its body: it returns `{ $closure: 1, captures: { c, r, petals, turn } }`.
 When a pass runs, that record is written into a buffer. On the GPU, `shape(p)` switches on its kind and calls the body of `flower` with `c`, `r`, `petals` and `turn`.
 
+`useCompute()` is how a GPU function asks which cell it runs for: `p` is the center of the cell, and `screen` the size of the grid.
+It is not a React hook and keeps no state: the compiler replaces it with a value that each pass makes once per cell and hands to every GPU function it calls.
+It reads the pass that renders the component, not the one that made the element: in the tiled program, `<Drawings />` is made per tile and rendered per pixel, so its `p` is a pixel.
+That is why `p` is not a prop. See [Components](https://wcandillon.github.io/retine/docs/components#what-usecompute-reads).
+
 Rétine's shaders are compiled ahead of time, so they cannot be recompiled at runtime. If you need runtime compilation, [let us know](https://github.com/wcandillon/retine/issues).
 
 TypeScript types are mapped to their WGSL equivalents: see [Types](https://wcandillon.github.io/retine/docs/types).

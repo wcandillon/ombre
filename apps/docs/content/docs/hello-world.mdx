@@ -126,7 +126,7 @@ Read `flower(props)(p)` as one function, partially applied at the boundary.
 ### A component
 
 `Drawings` is a function of props, marked `"use gpu"`.
-`useCompute()` gives it the pixel it runs for: `p` is its center.
+`useCompute()` gives it the pixel it runs for: `p` is its center ([what it reads](./components.mdx#what-usecompute-reads)).
 It starts from the paper, loops over the scene, and calls each closure: the shape says how much of the pixel it covers, the shade which color.
 
 ### A pass

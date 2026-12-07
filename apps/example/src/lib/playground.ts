@@ -251,6 +251,18 @@ const paintTiles = (
     .putImageData(new ImageData(pixels, width, height), 0, 0);
 };
 
+/** How often a picture of tiles is painted again, at most, in milliseconds. */
+const TILES_EVERY = 100;
+
+/**
+ * The canvases of tiles being painted, and when each one was last painted.
+ * A picture of tiles is read back to the CPU and decoded: the frames do not
+ * wait for it, or they would stutter. One is painted at a time per canvas,
+ * a few times a second, with the tiles of the frame that asked for it.
+ */
+const tilesPainted = new WeakMap<HTMLCanvasElement, number>();
+const tilesPainting = new WeakSet<HTMLCanvasElement>();
+
 const isGrid = (value: unknown): value is Handle =>
   typeof (value as Handle | undefined)?.then === "function";
 
@@ -262,6 +274,7 @@ export const loadProgram = async (compiled: Compiled): Promise<Program> => {
   const runtime = await import(/* @vite-ignore */ compiled.runtime);
   const device = await getDevice();
   runtime.configure({ device });
+  let tilesFailure: unknown;
   const url = URL.createObjectURL(
     new Blob([compiled.js], { type: "text/javascript" }),
   );
@@ -275,6 +288,12 @@ export const loadProgram = async (compiled: Compiled): Promise<Program> => {
   }
   return {
     frame: async (context, canvases) => {
+      // What went wrong painting tiles, since the last frame.
+      if (tilesFailure) {
+        const failure = tilesFailure;
+        tilesFailure = undefined;
+        throw failure;
+      }
       // Every pass of the frame is traced: what the GPU refused is reported.
       const traced: Traced[] = [];
       runtime.trace.passes = traced;
@@ -310,8 +329,22 @@ export const loadProgram = async (compiled: Compiled): Promise<Program> => {
               : compiled.kernels[kernel].output.t === "vec4f";
           if (colors) {
             presenter(device, canvas)(grid);
-          } else {
-            paintTiles(canvas, await grid);
+          } else if (
+            !tilesPainting.has(canvas) &&
+            performance.now() - (tilesPainted.get(canvas) ?? -Infinity) >=
+              TILES_EVERY
+          ) {
+            // The copy is queued now; the frame does not wait for it.
+            tilesPainting.add(canvas);
+            Promise.resolve(grid)
+              .then((result) => paintTiles(canvas, result))
+              .catch((failure) => {
+                tilesFailure = failure;
+              })
+              .finally(() => {
+                tilesPainting.delete(canvas);
+                tilesPainted.set(canvas, performance.now());
+              });
           }
         }),
       );

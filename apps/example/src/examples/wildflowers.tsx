@@ -44,12 +44,12 @@ import {
 const COLUMNS = 4;
 const ROWS = 2;
 /** A new flower on one of the cards every this many seconds. */
-const PERIOD = 1.5;
+const PERIOD = 4;
 /** How long a flower takes to wilt, then to bloom, in seconds. */
-const WILT = 0.25;
-const BLOOM = 0.7;
+const WILT = 0.6;
+const BLOOM = 1.8;
 /** How fast the flowers turn, in turns per second. */
-const SPIN = 0.02;
+const SPIN = 0.01;
 
 const PAPER: Color = "#efeee8";
 
@@ -332,8 +332,8 @@ export const render = ({ time, mouse, width, height, scale }: RenderContext) => 
     const age = time - at;
     const flower = sow(age < WILT ? before : seed);
     const t = Math.min(Math.max((age - WILT) / BLOOM, 0), 1);
-    // Out of the ground and a little past, then back.
-    const bloom = age < WILT ? 1 - age / WILT : 1 + 2.70158 * (t - 1) ** 3 + 1.70158 * (t - 1) ** 2;
+    // Gently in and out: it slows down as it closes, and as it opens, just a little past, then back.
+    const bloom = age < WILT ? (1 - age / WILT) ** 2 : 1 + 1.6 * (t - 1) ** 3 + 0.6 * (t - 1) ** 2;
     const from = sow(before).ground;
     const to = sow(seed).ground;
     const k = Math.min(Math.max(age / WILT, 0), 1);

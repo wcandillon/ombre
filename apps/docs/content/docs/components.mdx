@@ -57,7 +57,7 @@ const image = await compute([960, 540], () => <Drawings drawings={drawings} gras
 
 With sixty flowers, each one its petals and its heart, `drawings` holds 120 items:
 
-![Sixty flowers of five colors, of five to eight petals, on green grass](/images/examples/meadow.png)
+![Sixty flowers of six colors, of five to ten petals, each petal folded in a light and a dark half, on green grass](/images/examples/meadow.png)
 
 ## Two passes
 
@@ -92,6 +92,22 @@ const image = await compute([960, 540], (p) => {
 
 `Drawings` did not change. Only who gives it its drawings did.
 
+## What `useCompute()` reads
+
+`useCompute()` returns the cell that the running pass is computing:
+
+- `p` is the center of the cell, `cell + 0.5`. In a pass of pixels it is the center of the pixel, not its corner.
+- `screen` is the size of the grid, in cells.
+
+It reads the pass that renders the component, not the pass that made the element.
+`<Drawings />` is made in the first pass, once per tile, and rendered in the second, once per pixel. So `Drawings` gets a pixel: `p` goes up to 960 by 540, and `screen` is 960 by 540.
+In `Tile`, `useCompute()` would give the center of the tile, in a grid of 60 by 34.
+This is why `p` is not a prop: one element can be rendered for many cells, and each of them has its own `p`.
+
+It looks like a React hook but it is not one: it keeps no state, and it can be called anywhere in a `"use gpu"` function, a component, a closure or a plain function.
+The compiler replaces it with `_ctx`, a value that each pass makes once per cell and hands to every GPU function it calls (see [what a pass becomes](./manifest.mdx#a-pass-on-the-gpu)).
+On the CPU there is no cell, so calling it there throws.
+
 ## A tile can pick its component
 
 An element says which component to run, so a tile can decide:
@@ -117,10 +133,10 @@ The pixels of an empty tile never enter a loop: they run `Grass`.
 
 ![What each tile of the picture above picked: white tiles render Grass, blue ones Drawings, darker where they kept more](/images/examples/meadow-tiles.png)
 
-In the picture above, 1257 of the 2040 tiles render `Grass`.
-The others keep 1.4 drawings on average, and never more than 4: a pixel loops over a handful of drawings instead of 120.
+In the picture above, 743 of the 2040 tiles render `Grass`.
+The others keep 1.2 drawings on average, and never more than 2: a pixel loops over a handful of drawings instead of 120.
 
-This is [Meadow](https://wcandillon.github.io/retine/examples/meadow) in the playground, where the flowers drift in the wind.
+This is [Meadow](https://wcandillon.github.io/retine/examples/meadow) in the playground, where the flowers sway in a breeze.
 It lays out its scene in units of a 1080p picture, and adds a `scale` prop to turn them into pixels.
 
 ## State that stays on the GPU
