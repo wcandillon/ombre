@@ -53,9 +53,9 @@ export const color = (value: Color): Vec4 => {
 };
 
 /**
- * Colors as vectors. Given a tuple, it returns a tuple of the same length:
- * `colors(["cyan", "magenta", "yellow"])` is a `[Vec4, Vec4, Vec4]`, which a
- * closure can capture. An array could not be.
+ * Colors as vectors: `map` over `color`. Given a tuple, `map` returns a tuple
+ * of the same length: `colors(["cyan", "magenta", "yellow"])` is a
+ * `Tuple<Vec4, 3>`, which a closure can capture. An array could not be.
  */
 export const colors = <const T extends readonly Color[]>(values: T) =>
-  values.map(color) as { -readonly [K in keyof T]: Vec4 };
+  values.map(color);

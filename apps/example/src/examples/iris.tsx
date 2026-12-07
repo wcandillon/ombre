@@ -10,6 +10,7 @@ import {
   vec2,
   vec3,
   vec4,
+  type RenderContext,
   type Vec2,
 } from "@wcandillon/retine";
 
@@ -49,18 +50,14 @@ const dot2 = (v: Vec2) => {
   return v.x * v.x + v.y * v.y;
 };
 
-interface Mouse {
-  x: number;
-  y: number;
-  down: boolean;
-}
-
-// `size` is the side of the picture, in pixels.
-export const render = (time: number, mouse?: Mouse, size = 256) => {
-  // Where the eye looks, from -1 to 1: the pointer, or a slow wander.
+// The eye fills the height of the picture, whatever its width.
+export const render = ({ time, mouse, width, height, scale }: RenderContext) => {
+  // Where the eye looks, from -1 to 1 across the height: the pointer, from
+  // the middle of the picture, or a slow wander.
+  const middle = vec2(width / scale / 2, 540);
   const target =
-    mouse && (mouse.x !== 0 || mouse.y !== 0)
-      ? vec2((2 * mouse.x) / size - 1, (2 * mouse.y) / size - 1)
+    mouse.x !== 0 || mouse.y !== 0
+      ? vec2((mouse.x - middle.x) / 540, (mouse.y - middle.y) / 540)
       : vec2(0.6 * Math.sin(time * 0.4), 0.4 * Math.sin(time * 0.53));
   const gaze: Vec2 = vec2(
     REACH * Math.max(-1, Math.min(1, target.x)),
@@ -68,10 +65,11 @@ export const render = (time: number, mouse?: Mouse, size = 256) => {
   );
   // The pupil breathes, and closes when the pointer is pressed.
   const pupil =
-    PUPIL * (1 + 0.08 * Math.sin(time * 0.9)) * (mouse?.down ? 0.6 : 1);
-  return compute([size, size], (pixel) => {
+    PUPIL * (1 + 0.08 * Math.sin(time * 0.9)) * (mouse.down ? 0.6 : 1);
+  return compute([width, height], (pixel) => {
     "use gpu";
-    const uv = (2 * pixel) / size - 1;
+    const screen = vec2(width, height);
+    const uv = (2 * pixel - screen) / screen.y;
     const q = uv - gaze;
     const r = length(q);
     const a = atan2(q.y, q.x);

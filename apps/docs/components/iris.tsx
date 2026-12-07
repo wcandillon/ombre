@@ -95,11 +95,13 @@ export function Iris({ size = 512, alt }: { size?: number; alt: string }) {
     }
     let stopped = false;
     let frame = 0;
+    let frames = 0;
+    // The pointer, in units of the scene: the canvas is a square, 1080 high.
     const mouse = { x: 0, y: 0, down: false };
     const move = (event: PointerEvent) => {
       const box = target.getBoundingClientRect();
-      mouse.x = ((event.clientX - box.left) * size) / box.width;
-      mouse.y = ((event.clientY - box.top) * size) / box.height;
+      mouse.x = ((event.clientX - box.left) * 1080) / box.width;
+      mouse.y = ((event.clientY - box.top) * 1080) / box.height;
     };
     const press = (down: boolean) => () => {
       mouse.down = down;
@@ -131,7 +133,16 @@ export function Iris({ size = 512, alt }: { size?: number; alt: string }) {
           return;
         }
         const time = still.matches ? 0 : (performance.now() - start) / 1000;
-        present(program.render(time, mouse, size) as Grid);
+        present(
+          program.render({
+            time,
+            frame: frames++,
+            mouse,
+            width: size,
+            height: size,
+            scale: size / 1080,
+          }) as Grid,
+        );
         await device.queue.onSubmittedWorkDone();
         setRunning(true);
         frame = requestAnimationFrame(draw);

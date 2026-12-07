@@ -20,6 +20,7 @@ import {
   vec3,
   vec4,
   type Grid,
+  type RenderContext,
   type Vec2,
   type Vec4,
 } from "@wcandillon/retine";
@@ -74,7 +75,10 @@ const THICKNESS = 1;
 const BEND = 0.5;
 /** How much of the frames before is kept. */
 const ACCUMULATION = 0.7;
-/** The largest picture the strokes are drawn in: a larger one is scaled up from it. */
+/**
+ * The side of the largest square the strokes are drawn in: a picture higher
+ * than this is scaled up from it.
+ */
 const MAX_RESOLUTION = 1024;
 
 // --- The attractor --------------------------------------------------------------
@@ -332,16 +336,21 @@ const sample = (grid: Grid<Vec4>, at: Vec2) => {
 };
 
 /**
- * The picture, `size` pixels wide: red is how far the points that landed on
- * a pixel moved along x, green along y, and blue how many they are. The
- * original writes linear light, that its screen encodes: the last power does
- * that here.
+ * The picture, `width` by `height` pixels: red is how far the points that
+ * landed on a pixel moved along x, green along y, and blue how many they are.
+ * The square of strokes is in the middle, as high as the picture, and black on
+ * its sides. The original writes linear light, that its screen encodes: the
+ * last power does that here.
  */
-const show = (counts: Grid<Vec4>, size: number) =>
-  compute([size, size], (pixel) => {
+const show = (counts: Grid<Vec4>, width: number, height: number) =>
+  compute([width, height], (pixel) => {
     "use gpu";
     const resolution = counts.size.x;
-    const h = sample(counts, ((pixel + 0.5) * resolution) / size);
+    const at = ((pixel + 0.5 - vec2(0.5 * (width - height), 0)) * resolution) / height;
+    if (at.x < 0 || at.x > resolution) {
+      return vec4(0, 0, 0, 1);
+    }
+    const h = sample(counts, at);
     // 1 where the points land as often as if they were spread evenly.
     const density = h.xyz * ((resolution * resolution) / POINTS);
     const color = pow(density / 8, vec3(1.5));
@@ -354,10 +363,10 @@ const show = (counts: Grid<Vec4>, size: number) =>
 let counts: Grid<Vec4> | undefined;
 // The weight of the frames before in it.
 let weight = 0;
-let frame = 0;
 
-export const render = (time: number, _mouse?: unknown, size = 256) => {
-  const resolution = Math.min(size, MAX_RESOLUTION);
+export const render = ({ time, frame, width, height }: RenderContext) => {
+  // The attractor fits in a square: it is drawn as high as the picture.
+  const resolution = Math.min(height, MAX_RESOLUTION);
   if (!counts || counts.width !== resolution) {
     counts = clear(resolution);
     weight = 0;
@@ -376,7 +385,7 @@ export const render = (time: number, _mouse?: unknown, size = 256) => {
   const around = Math.ceil(
     Math.hypot(LENGTH, (LENGTH * BEND) / 2 + THICKNESS) / TILE,
   );
-  const strokes = scatter(attractor, resolution, frame++);
+  const strokes = scatter(attractor, resolution, frame);
   let sorted = keys(strokes, tiles);
   for (let run = 1; run < POINTS; run *= 2) {
     sorted = merge(sorted, run);
@@ -390,5 +399,5 @@ export const render = (time: number, _mouse?: unknown, size = 256) => {
     kept,
     around,
   );
-  return show(counts, size);
+  return show(counts, width, height);
 };

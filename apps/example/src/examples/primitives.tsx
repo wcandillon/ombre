@@ -22,6 +22,7 @@ import {
   vec2,
   vec3,
   vec4,
+  type RenderContext,
   type Vec2,
   type Vec3,
 } from "@wcandillon/retine";
@@ -47,10 +48,11 @@ const FOCAL = 2.5;
 /** How far a ray goes before it gives up on the primitives. */
 const FAR = 20;
 /**
- * The largest picture, in pixels. Every pixel marches AA × AA rays, each with
- * two shadows: the playground asks for more on a large screen, and gets this.
+ * The highest picture, in pixels: 1024 by 576 at 16:9. Every pixel marches
+ * AA × AA rays, each with two shadows: the playground asks for more on a large
+ * screen, and gets this.
  */
-const MAX_RESOLUTION = 768;
+const MAX_HEIGHT = 576;
 
 // --- The primitives -----------------------------------------------------------
 
@@ -590,13 +592,6 @@ const Primitives = ({ things, camera }: { things: Thing[]; camera: Camera }) => 
 
 // --- The CPU ------------------------------------------------------------------
 
-/** The pointer over the picture, in its pixels, from the top left. */
-export interface Mouse {
-  x: number;
-  y: number;
-  down: boolean;
-}
-
 /** Every primitive, in five columns. */
 const scene = (): Thing[] => [
   // x = -2
@@ -710,12 +705,14 @@ const look = (time: number): Camera => {
   };
 };
 
-export const render = (time: number, mouse?: Mouse, size = 256) => {
-  const resolution = Math.min(size, MAX_RESOLUTION);
-  if (mouse?.down) {
-    turn = (7 * mouse.x) / size;
+export const render = ({ time, mouse, width, height }: RenderContext) => {
+  const h = Math.min(height, MAX_HEIGHT);
+  const w = Math.round((h * width) / height);
+  if (mouse.down) {
+    // The pointer is in units of the scene: 1920 across.
+    turn = (7 * mouse.x) / 1920;
   }
   const things = scene();
   const camera = look(time);
-  return compute([resolution, resolution], () => <Primitives things={things} camera={camera} />);
+  return compute([w, h], () => <Primitives things={things} camera={camera} />);
 };

@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 
 import { compile } from "../../compiler";
+import type { RenderContext } from "../../context";
 import type { Manifest } from "../../layout";
 
 interface Color {
@@ -33,6 +34,22 @@ export const load = async (file: string) => {
   const program: any = await import(out);
   return { program, manifest: manifest as Manifest, js };
 };
+
+/**
+ * What the tests give the `render` of a program, at the `frame`th frame: a
+ * 16:9 picture, 216 pixels high, 60 frames a second, and the pointer away.
+ */
+export const contextAt = (
+  frame: number,
+  mouse: RenderContext["mouse"] = { x: 0, y: 0, down: false },
+): RenderContext => ({
+  time: frame / 60,
+  frame,
+  mouse,
+  width: 384,
+  height: 216,
+  scale: 216 / 1080,
+});
 
 /** The colors a pass computed, as an 8-bit image. */
 export const toImage = ({ width, height, values }: { width: number; height: number; values: unknown[] }) => {

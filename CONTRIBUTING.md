@@ -49,7 +49,7 @@ Both halves of every compiled program are written to `packages/retine/.retine/`,
 
 ## Adding an example
 
-1. Write it in `apps/example/src/examples/<id>.tsx`, exporting `render(time, mouse, size)`.
+1. Write it in `apps/example/src/examples/<id>.tsx`, exporting `render({ time, frame, mouse, width, height, scale })`: see [A playground program](apps/docs/content/docs/hello-world.mdx#a-playground-program).
 2. List it in `apps/example/src/lib/examples.ts`: its name gives its link.
 3. Add it to `src/__tests__/Examples.test.ts`, and run the tests with `UPDATE_SNAPSHOT=1`.
 

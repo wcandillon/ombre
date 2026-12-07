@@ -1,6 +1,7 @@
 // What the page does with a program: have it compiled, load its CPU half, and
 // call its `render` every frame.
 
+import type { RenderContext } from "@wcandillon/retine";
 import precompiled from "virtual:compiled";
 
 import { examples } from "./examples";
@@ -105,23 +106,13 @@ const getDevice = () =>
     return adapter.requestDevice();
   })());
 
-/** The pointer over the picture, in its pixels, from the top left. */
-export interface Mouse {
-  x: number;
-  y: number;
-  down: boolean;
-}
-
 export interface Program {
   /**
-   * Draws one frame, its pictures `size` pixels wide, each on a canvas of
-   * `canvases` (one that is missing is skipped). Resolves once the GPU is done
-   * with it.
+   * Draws one frame, each of its pictures on a canvas of `canvases` (one that
+   * is missing is skipped). Resolves once the GPU is done with it.
    */
   frame: (
-    time: number,
-    mouse: Mouse,
-    size: number,
+    context: RenderContext,
     canvases: (HTMLCanvasElement | null)[],
   ) => Promise<Frame>;
   stats: () => Stats;
@@ -278,16 +269,18 @@ export const loadProgram = async (compiled: Compiled): Promise<Program> => {
     URL.revokeObjectURL(url),
   );
   if (typeof program.render !== "function") {
-    throw new Error("a playground program exports `render(time, mouse, size)`");
+    throw new Error(
+      "a playground program exports `render({ time, frame, mouse, width, height, scale })`",
+    );
   }
   return {
-    frame: async (time, mouse, size, canvases) => {
+    frame: async (context, canvases) => {
       // Every pass of the frame is traced: what the GPU refused is reported.
       const traced: Traced[] = [];
       runtime.trace.passes = traced;
       let out;
       try {
-        out = program.render(time, { ...mouse }, size);
+        out = program.render({ ...context, mouse: { ...context.mouse } });
       } finally {
         runtime.trace.passes = undefined;
       }

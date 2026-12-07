@@ -22,6 +22,9 @@ import {
   vec3,
   vec4,
   type Grid,
+  type Mouse,
+  type RenderContext,
+  type Vec2,
   type Vec3,
   type Vec4,
 } from "@wcandillon/retine";
@@ -385,11 +388,11 @@ const spin = (
 // --- The picture --------------------------------------------------------------
 
 /**
- * The largest picture, in pixels. Each pixel looks at every particle, so the
- * picture costs pixels × particles: the playground asks for more on a large
- * screen, and gets this.
+ * The height of the largest picture, in pixels. Each pixel looks at every
+ * particle, so the picture costs pixels × particles: the playground asks for
+ * more on a large screen, and gets this. At 16:9, 683 by 384.
  */
-const MAX_RESOLUTION = 512;
+const MAX_HEIGHT = 384;
 const FOCAL = 2.0702;
 
 /** Where the camera is, and where it looks. */
@@ -400,8 +403,11 @@ interface Camera {
   up: Vec3;
 }
 
-/** Where each particle lands on the picture: its center, its depth, and its radius in pixels. */
-const project = (positions: Grid<Vec4>, camera: Camera, resolution: number) =>
+/**
+ * Where each particle lands on a picture of `size` pixels: its center, its
+ * depth, and its radius in pixels. The field of view is the height's.
+ */
+const project = (positions: Grid<Vec4>, camera: Camera, size: Vec2) =>
   compute([SIDE, SIDE], (cell) => {
     "use gpu";
     const v = positions.at(cell).xyz - camera.eye;
@@ -410,16 +416,12 @@ const project = (positions: Grid<Vec4>, camera: Camera, resolution: number) =>
       return vec4(-1, -1, -1, 0);
     }
     const ndc = vec2(dot(camera.side, v), dot(camera.up, v)) * (FOCAL / depth);
-    const size = clamp(
-      (resolution * 0.42) / depth,
-      (1.5 * resolution) / 720,
-      (26 * resolution) / 720,
-    );
+    const radius = clamp((size.y * 0.42) / depth, (1.5 * size.y) / 720, (26 * size.y) / 720);
     return vec4(
-      (ndc.x * 0.5 + 0.5) * resolution,
-      (0.5 - 0.5 * ndc.y) * resolution,
+      0.5 * size.x + 0.5 * ndc.x * size.y,
+      (0.5 - 0.5 * ndc.y) * size.y,
       depth,
-      0.5 * size,
+      0.5 * radius,
     );
   });
 
@@ -432,12 +434,13 @@ const image = (
   projected: Grid<Vec4>,
   directions: Grid<Vec4>,
   camera: Camera,
-  resolution: number,
+  size: Vec2,
 ) =>
-  compute([resolution, resolution], (pixel) => {
+  compute([size.x, size.y], (pixel) => {
     "use gpu";
     const at = pixel + 0.5;
-    const uv = at / resolution - 0.5;
+    // From the middle, in heights: the glow behind the film stays round.
+    const uv = (at - 0.5 * size) / size.y;
     let color = mix(
       vec3(0.016, 0.02, 0.03),
       vec3(0.043, 0.055, 0.082),
@@ -483,13 +486,6 @@ const image = (
 
 // --- The CPU ------------------------------------------------------------------
 
-/** The pointer over the picture, in its pixels, from the top left. */
-export interface Mouse {
-  x: number;
-  y: number;
-  down: boolean;
-}
-
 // The state of every particle: it stays on the GPU from one frame to the next.
 let positions: Grid<Vec4> | undefined;
 let directions: Grid<Vec4> | undefined;
@@ -497,15 +493,16 @@ let velocities: Grid<Vec4> | undefined;
 let spins: Grid<Vec4> | undefined;
 let rests: Grid<number> | undefined;
 
-// The camera orbits the middle. Dragging turns it; otherwise it drifts.
+// The camera orbits the middle. Dragging turns it, by 0.007 radians per unit
+// of the scene; otherwise it drifts.
 const orbit = { yaw: 0.5, pitch: 0.32, dragging: false, x: 0, y: 0 };
 
-const look = (mouse?: Mouse): Camera => {
-  if (mouse?.down) {
+const look = (mouse: Mouse): Camera => {
+  if (mouse.down) {
     if (orbit.dragging) {
-      orbit.yaw += (mouse.x - orbit.x) * 0.015;
+      orbit.yaw += (mouse.x - orbit.x) * 0.007;
       orbit.pitch = Math.min(
-        Math.max(orbit.pitch + (mouse.y - orbit.y) * 0.015, -1.5),
+        Math.max(orbit.pitch + (mouse.y - orbit.y) * 0.007, -1.5),
         1.5,
       );
     }
@@ -524,8 +521,10 @@ const look = (mouse?: Mouse): Camera => {
   };
 };
 
-export const render = (_time: number, mouse?: Mouse, size = 256) => {
-  const resolution = Math.min(size, MAX_RESOLUTION);
+export const render = ({ mouse, width, height }: RenderContext) => {
+  // The picture, as large as asked up to MAX_HEIGHT, in the same proportions.
+  const h = Math.min(height, MAX_HEIGHT);
+  const size = vec2(Math.round((h * width) / height), h);
   if (!positions || !directions || !velocities || !spins || !rests) {
     positions = seed(0, RADIUS);
     directions = seed(1, RADIUS);
@@ -544,10 +543,5 @@ export const render = (_time: number, mouse?: Mouse, size = 256) => {
     directions = turned;
   }
   const camera = look(mouse);
-  return image(
-    project(positions, camera, resolution),
-    directions,
-    camera,
-    resolution,
-  );
+  return image(project(positions, camera, size), directions, camera, size);
 };

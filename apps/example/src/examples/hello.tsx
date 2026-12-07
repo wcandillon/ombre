@@ -6,6 +6,7 @@ import {
   useCompute,
   vec2,
   vec4,
+  type RenderContext,
   type Vec2,
   type Vec4,
 } from "@wcandillon/retine";
@@ -31,26 +32,28 @@ const gradient = ({ start, end }: { start: Vec4; end: Vec4 }): Fill => (uv) => {
   return mix(start, end, uv.x);
 };
 
-// A component: it runs once per pixel, in the pass that renders it.
-const Drawings = ({ drawings }: { drawings: Drawing[] }) => {
+// A component: it runs once per pixel, in the pass that renders it. The
+// scene is in units of a 1080p picture: `scale` turns them into pixels.
+const Drawings = ({ drawings, scale }: { drawings: Drawing[]; scale: number }) => {
   "use gpu";
   const { p, screen } = useCompute();
+  // The pixel, in units of the scene.
+  const q = p / scale;
   let dst = vec4(1, 1, 1, 1);
   for (const { shape, shade } of drawings) {
-    dst = mix(dst, shade(p / screen), saturate(0.5 - shape(p)));
+    // The distance is in units: in pixels, the edge is one pixel wide.
+    dst = mix(dst, shade(p / screen), saturate(0.5 - shape(q) * scale));
   }
   return dst;
 };
 
 // Called every frame, on the CPU. The scene is data: nothing is recompiled.
-// `size` is the side of the picture, in pixels: the scene is drawn for 256.
-export const render = (time: number, _mouse?: unknown, size = 256) => {
-  const k = size / 256;
+export const render = ({ time, width, height, scale }: RenderContext) => {
   const drawings: Drawing[] = [
     {
-      shape: circle({ c: vec2((128 + 48 * Math.cos(time)) * k, 128 * k), r: 64 * k }),
+      shape: circle({ c: vec2(960 + 200 * Math.cos(time), 540), r: 270 }),
       shade: gradient({ start: vec4(0, 1, 1, 1), end: vec4(1, 0, 1, 1) }),
     },
   ];
-  return compute([size, size], () => <Drawings drawings={drawings} />);
+  return compute([width, height], () => <Drawings drawings={drawings} scale={scale} />);
 };

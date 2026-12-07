@@ -15,11 +15,14 @@ const PROGRAMS = ["iris"];
 const examples = path.resolve(__dirname, "../../example/src/examples");
 const out = path.resolve(__dirname, "../generated");
 
-const TYPES = `export declare const render: (
-  time: number,
-  mouse?: { x: number; y: number; down: boolean },
-  size?: number,
-) => unknown;
+const TYPES = `export declare const render: (context: {
+  time: number;
+  frame: number;
+  mouse: { x: number; y: number; down: boolean };
+  width: number;
+  height: number;
+  scale: number;
+}) => unknown;
 `;
 
 fs.mkdirSync(out, { recursive: true });

@@ -18,6 +18,7 @@ import {
   vec3,
   vec4,
   type Grid,
+  type RenderContext,
   type Vec2,
   type Vec3,
   type Vec4,
@@ -331,13 +332,18 @@ const sample = (grid: Grid<Vec4>, at: Vec2) => {
 
 /**
  * The picture, with the original's tone curve: short orbits count in all
- * three channels, medium ones in red and green, long ones in red only. `size`
- * is its side, in pixels.
+ * three channels, medium ones in red and green, long ones in red only. The
+ * counts are square: they fill the height of the picture, in its middle, and
+ * the sides are black, as where nothing is counted.
  */
-const show = (counts: Grid<Vec4>, size: number) =>
-  compute([size, size], (pixel) => {
+const show = (counts: Grid<Vec4>, width: number, height: number) =>
+  compute([width, height], (pixel) => {
     "use gpu";
-    const h = sample(counts, ((pixel + 0.5) * counts.size.x) / size);
+    const at = pixel - vec2((width - height) / 2, 0);
+    if (at.x < 0 || at.x >= height) {
+      return vec4(0, 0, 0, 1);
+    }
+    const h = sample(counts, ((at + 0.5) * counts.size.x) / height);
     const r = vec3(h.x + h.y + h.z, h.y + h.z, h.z) / EXPOSURE;
     const curve = pow(max(r, vec3(1e-9)), vec3(0.9, 0.8, 0.7));
     return vec4(smoothstep(0, 1, curve * 2.5), 1);
@@ -347,21 +353,19 @@ const show = (counts: Grid<Vec4>, size: number) =>
 
 // The counts stay on the GPU, from one frame to the next.
 let counts: Grid<Vec4> | undefined;
-let frame = 0;
 
-export const render = (time: number, _mouse?: unknown, size = 256) => {
-  const resolution = Math.min(size, MAX_RESOLUTION);
+export const render = ({ time, frame, width, height }: RenderContext) => {
+  const resolution = Math.min(height, MAX_RESOLUTION);
   if (!counts || counts.width !== resolution) {
     counts = clear(resolution);
   }
   // Another set of samples every frame.
   const seed = ((frame * 0.6180339887) % 1) * 1000;
-  frame++;
   let points = pick(orbits(resolution, seed), resolution, seed, SPEED * time);
   const count = points.width * points.height;
   for (let run = 1; run < count; run *= 2) {
     points = merge(points, run);
   }
   counts = accumulate(points, counts, resolution);
-  return show(counts, size);
+  return show(counts, width, height);
 };

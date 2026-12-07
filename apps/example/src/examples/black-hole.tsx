@@ -12,7 +12,6 @@ import {
   floor,
   fract,
   length,
-  max,
   mod,
   normalize,
   pow,
@@ -24,6 +23,8 @@ import {
   vec3,
   vec4,
   type Grid,
+  type Mouse,
+  type RenderContext,
   type Vec2,
   type Vec3,
   type Vec4,
@@ -326,10 +327,10 @@ const lens = (c: Vec3, x: Vec3, wind: number) => {
 // --- The picture --------------------------------------------------------------
 
 /**
- * The largest picture, in pixels. Each pixel looks at every splat, so the
- * picture costs pixels × particles.
+ * The height of the largest picture, in pixels: 683 by 384 at 16:9. Each pixel
+ * looks at every splat, so the picture costs pixels × particles.
  */
-const MAX_RESOLUTION = 512;
+const MAX_HEIGHT = 384;
 /** The smallest splat: a point still covers about a pixel. */
 const PIXEL = 0.7;
 /** The height of the original's picture this one is as bright as. */
@@ -343,37 +344,37 @@ interface Camera {
   up: Vec3;
 }
 
-/** Where a point lands on the picture, in pixels, and its depth. */
-const project = (camera: Camera, resolution: number, p: Vec3) => {
+/** Where a point lands on a picture of `size` pixels, and its depth. */
+const project = (camera: Camera, size: Vec2, p: Vec3) => {
   "use gpu";
   const far = distance(camera.eye, p);
   const dir = (p - camera.eye) / far;
   const ahead = dot(dir, camera.forward);
   const at = vec2(dot(dir, camera.side), dot(dir, camera.up));
-  return vec3(at * (resolution / (FOV * ahead)) + 0.5 * resolution, ahead * far);
+  return vec3(at * (size.y / (FOV * ahead)) + 0.5 * size, ahead * far);
 };
 
 /** A point of the disk on the picture, through the lens. A depth of -1: not drawn. */
-const image = (camera: Camera, resolution: number, pos: Vec3, wind: number) => {
+const image = (camera: Camera, size: Vec2, pos: Vec3, wind: number) => {
   "use gpu";
   // The fit holds outside of 3, and the lens also looks a little further in.
   if (length(pos * SCALE) < 3.05) {
     return vec3(0, 0, -1);
   }
-  return project(camera, resolution, lens(camera.eye * SCALE, pos * SCALE, wind) / SCALE);
+  return project(camera, size, lens(camera.eye * SCALE, pos * SCALE, wind) / SCALE);
 };
 
 /** How far a point `h` away from `pos` lands from `center`, per unit. */
 const slope = (
   camera: Camera,
-  resolution: number,
+  size: Vec2,
   pos: Vec3,
   wind: number,
   center: Vec3,
   h: Vec3,
 ) => {
   "use gpu";
-  const moved = image(camera, resolution, pos + h, wind);
+  const moved = image(camera, size, pos + h, wind);
   return moved.z > 0 ? (moved.xy - center.xy) / length(h) : vec2(0);
 };
 
@@ -386,7 +387,7 @@ const footprint = (
   positions: Grid<Vec4>,
   momenta: Grid<Vec4>,
   camera: Camera,
-  resolution: number,
+  size: Vec2,
   cell: Vec2,
   field: number,
 ) => {
@@ -397,10 +398,10 @@ const footprint = (
   const m = momenta.at(particle);
   // The disk turns around z: it is the vertical axis of the picture.
   const pos = vec3(q.y, q.w, q.z);
-  const center = image(camera, resolution, pos, wind);
+  const center = image(camera, size, pos, wind);
   // Behind the camera, or far out of the picture: its points all miss it.
-  const off = abs(center.xy - 0.5 * resolution);
-  if (center.z <= 0 || max(off.x, off.y) > 2 * resolution) {
+  const off = abs(center.xy - 0.5 * size);
+  if (center.z <= 0 || off.x > 2 * size.x || off.y > 2 * size.y) {
     return vec4(0, 0, -1, 0);
   }
 
@@ -423,9 +424,9 @@ const footprint = (
   const ball =
     2 * BLUR_RADIUS * blur * sqrt(5 / (3 * (2 * BLUR_EXPONENT_2 + 1)));
   const h = 0.05;
-  const jx = slope(camera, resolution, pos, wind, center, vec3(h, 0, 0)) * ball;
-  const jy = slope(camera, resolution, pos, wind, center, vec3(0, h, 0)) * ball;
-  const jz = slope(camera, resolution, pos, wind, center, vec3(0, 0, h)) * ball;
+  const jx = slope(camera, size, pos, wind, center, vec3(h, 0, 0)) * ball;
+  const jy = slope(camera, size, pos, wind, center, vec3(0, h, 0)) * ball;
+  const jz = slope(camera, size, pos, wind, center, vec3(0, 0, h)) * ball;
   const a = jx.x * jx.x + jy.x * jy.x + jz.x * jz.x + PIXEL * PIXEL;
   const b = jx.x * jx.y + jy.x * jy.y + jz.x * jz.y;
   const c = jx.y * jx.y + jy.y * jy.y + jz.y * jz.y + PIXEL * PIXEL;
@@ -447,12 +448,12 @@ const splats = (
   positions: Grid<Vec4>,
   momenta: Grid<Vec4>,
   camera: Camera,
-  resolution: number,
+  size: Vec2,
   field: number,
 ) =>
   compute([2 * SIDE, SIDE], (cell) => {
     "use gpu";
-    return footprint(positions, momenta, camera, resolution, cell, field);
+    return footprint(positions, momenta, camera, size, cell, field);
   });
 
 const tanh = (x: Vec3) => {
@@ -470,9 +471,9 @@ const picture = (
   lights: Grid<Vec4>,
   history: Grid<Vec4>,
   kept: number,
-  resolution: number,
+  size: Vec2,
 ) =>
-  compute([resolution, resolution], (pixel) => {
+  compute([size.x, size.y], (pixel) => {
     "use gpu";
     const at = pixel + 0.5;
     let sum = vec3(0);
@@ -493,7 +494,7 @@ const picture = (
     // The original multiplies by the width of its picture, and each pixel of
     // a larger picture gets fewer points: here, the brightness is that of a
     // 16:9 picture REFERENCE pixels high, whatever the size of this one.
-    const scale = resolution / REFERENCE;
+    const scale = size.y / REFERENCE;
     const color = tanh(
       sum *
         ((EXPOSURE * 0.03 * ((16 / 9) * REFERENCE) * scale * scale) /
@@ -502,20 +503,13 @@ const picture = (
     return vec4((color + history.at(pixel).xyz * kept) / (1 + kept), 1);
   });
 
-const black = (resolution: number) =>
-  compute([resolution, resolution], () => {
+const black = (size: Vec2) =>
+  compute([size.x, size.y], () => {
     "use gpu";
     return vec4(0, 0, 0, 1);
   });
 
 // --- The CPU ------------------------------------------------------------------
-
-/** The pointer over the picture, in its pixels, from the top left. */
-export interface Mouse {
-  x: number;
-  y: number;
-  down: boolean;
-}
 
 // The particles: they stay on the GPU from one frame to the next.
 let positions: Grid<Vec4> | undefined;
@@ -530,10 +524,10 @@ let frame = 0;
 // pointer to turn it.
 const angles = { x: -2 * Math.PI * 0.1, y: Math.PI * 0.35 };
 
-const look = (mouse: Mouse | undefined, resolution: number): Camera => {
-  if (mouse?.down) {
-    angles.x = (-2 * Math.PI * mouse.x) / resolution + 1e-4;
-    angles.y = (Math.PI * mouse.y) / resolution + 1e-4;
+const look = (mouse: Mouse): Camera => {
+  if (mouse.down) {
+    angles.x = (-2 * Math.PI * mouse.x) / 1920 + 1e-4;
+    angles.y = (Math.PI * mouse.y) / 1080 + 1e-4;
   }
   const s = Math.sin(angles.y);
   const out = [Math.cos(angles.x) * s, Math.cos(angles.y), Math.sin(angles.x) * s];
@@ -554,8 +548,10 @@ const look = (mouse: Mouse | undefined, resolution: number): Camera => {
   };
 };
 
-export const render = (_time: number, mouse?: Mouse, size = 256) => {
-  const resolution = Math.min(size, MAX_RESOLUTION);
+export const render = ({ mouse, width, height }: RenderContext) => {
+  // The picture, at most MAX_HEIGHT pixels high, as wide as asked for.
+  const h = Math.min(height, MAX_HEIGHT);
+  const size = vec2(Math.round((h * width) / height), h);
   if (!positions || !momenta) {
     positions = still();
     momenta = still();
@@ -565,27 +561,28 @@ export const render = (_time: number, mouse?: Mouse, size = 256) => {
   positions = moved;
   frame++;
 
-  const camera = look(mouse, resolution);
+  const camera = look(mouse);
   // While the camera turns, or once the picture changed size, the frames
   // before are dropped.
   if (
     !history ||
-    history.width !== resolution ||
-    mouse?.down ||
+    history.width !== size.x ||
+    history.height !== size.y ||
+    mouse.down ||
     ANIMATED_NOISE < 0.5
   ) {
-    history = black(resolution);
+    history = black(size);
     weight = 0;
   }
   const kept = ACCUMULATION * weight;
   weight = 1 + kept;
   history = picture(
-    splats(positions, momenta, camera, resolution, 0),
-    splats(positions, momenta, camera, resolution, 1),
-    splats(positions, momenta, camera, resolution, 2),
+    splats(positions, momenta, camera, size, 0),
+    splats(positions, momenta, camera, size, 1),
+    splats(positions, momenta, camera, size, 2),
     history,
     kept,
-    resolution,
+    size,
   );
   return history;
 };

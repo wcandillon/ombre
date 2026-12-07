@@ -18,6 +18,7 @@ import {
   vec3,
   vec4,
   type Grid,
+  type RenderContext,
   type Vec2,
   type Vec3,
   type Vec4,
@@ -43,12 +44,9 @@ import {
 
 // --- Parameters (edit me) -----------------------------------------------------
 
-/**
- * The size of the board, in cells. The original's is 48 by 27, for a wide
- * screen: the picture here is a square, with as many cells.
- */
-const CELLS_X = 36;
-const CELLS_Y = 36;
+/** The size of the board, in cells: the original's, for a 16:9 picture. */
+const CELLS_X = 48;
+const CELLS_Y = 27;
 const PLAYERS = 6;
 /** Whether the board starts with no color. Otherwise each player starts with a band of it. */
 const START_EMPTY = true;
@@ -306,13 +304,13 @@ const colorOf = (player: number) => {
  * original turns its colors to linear light for its screen; this picture is
  * drawn as it is, so they are left as they are.
  */
-const draw = (balls: Grid<Vec4>, board: Grid<number>, size: number) =>
-  compute([size, size], (pixel) => {
+const draw = (balls: Grid<Vec4>, board: Grid<number>, width: number, height: number) =>
+  compute([width, height], (pixel) => {
     "use gpu";
     const cells = vec2(CELLS_X, CELLS_Y);
     // The side of a cell, in pixels.
-    const side = min(size / CELLS_X, size / CELLS_Y);
-    const at = pixel - (vec2(size) - cells * side) / 2;
+    const side = min(width / CELLS_X, height / CELLS_Y);
+    const at = pixel - (vec2(width, height) - cells * side) / 2;
     const cell = floor(at / side);
     if (cell.x < 0 || cell.y < 0 || cell.x >= CELLS_X || cell.y >= CELLS_Y) {
       return vec4(0, 0, 0, 1);
@@ -346,7 +344,7 @@ const draw = (balls: Grid<Vec4>, board: Grid<number>, size: number) =>
 let balls: Grid<Vec4> | undefined;
 let board: Grid<number> | undefined;
 
-export const render = (_time?: number, _mouse?: unknown, size = 256) => {
+export const render = ({ width, height }: RenderContext) => {
   if (!balls || !board) {
     balls = serve();
     board = empty();
@@ -358,5 +356,5 @@ export const render = (_time?: number, _mouse?: unknown, size = 256) => {
     board = paint(balls, board, steps);
     balls = moved;
   }
-  return draw(balls, board, size);
+  return draw(balls, board, width, height);
 };

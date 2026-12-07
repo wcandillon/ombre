@@ -4,9 +4,11 @@ description: How programs are compiled when your app is built, and what the comp
 ---
 
 The compiler reads a module with TypeScript's type checker and splits it in two: JavaScript for the CPU, and one WGSL module per pass for the GPU.
+In the [playground](https://wcandillon.github.io/retine/examples/hello-world), each example shows both halves next to its program.
 
 It runs ahead of time, in Node, when your app is built.
 What it outputs is static, and needs neither Node nor TypeScript: nothing is compiled while the app runs.
+So a shader cannot be recompiled at runtime. If you need that, [let us know](https://github.com/wcandillon/retine/issues).
 
 ## The bundler plugin
 

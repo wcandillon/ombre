@@ -1366,20 +1366,29 @@ export const compile = (
     return { code: result, type: yes.type };
   };
 
-  /** `[a, b]` where TypeScript sees a tuple: a WGSL array. */
-  const tupleLiteral = (cx: Cx, node: ts.ArrayLiteralExpression): Value => {
+  /** `[a, b]` where TypeScript sees a tuple, or `tuple(a, b)`: a WGSL array. */
+  const tupleLiteral = (
+    cx: Cx,
+    node: ts.ArrayLiteralExpression | ts.CallExpression,
+  ): Value => {
     const contextual = checker.getContextualType(node);
-    const type = fromTs(
-      checker.getNonNullableType(contextual ?? checker.getTypeAtLocation(node)),
-      node,
-    );
+    const asked = contextual && checker.getNonNullableType(contextual);
+    // A literal is typed by where it stands. A call to `tuple` has a type of
+    // its own, unless where it stands asks for a tuple: of integers, say.
+    const given =
+      ts.isCallExpression(node) && !(asked && checker.isTupleType(asked))
+        ? checker.getTypeAtLocation(node)
+        : (asked ??
+          checker.getNonNullableType(checker.getTypeAtLocation(node)));
+    const type = fromTs(given, node);
     if (type.k !== "array") {
       return fail(
         node,
         "an array made on the GPU is a tuple: give it a tuple type, such as [number, number]",
       );
     }
-    const items = node.elements.map((item) => {
+    const elements = ts.isCallExpression(node) ? node.arguments : node.elements;
+    const items = elements.map((item) => {
       if (ts.isSpreadElement(item)) {
         return fail(item, "a tuple on the GPU lists its items");
       }
@@ -1510,6 +1519,9 @@ export const compile = (
     const name = builtin(callee);
     if (name === "useCompute") {
       return { code: "_ctx", type: CTX };
+    }
+    if (name === "tuple") {
+      return tupleLiteral(cx, node);
     }
     let args = node.arguments.map((arg) => expr(cx, arg));
     const converted = { u32: U32, i32: I32, f32: F32 }[name ?? ""];

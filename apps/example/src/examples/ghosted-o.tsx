@@ -14,6 +14,7 @@ import {
   vec2,
   vec3,
   vec4,
+  type RenderContext,
   type Vec2,
 } from "@wcandillon/retine";
 
@@ -27,28 +28,26 @@ import {
 
 // --- Parameters (edit me) -----------------------------------------------------
 
-/** How blurred the ring gets at the bottom of the picture, in pixels. */
-const SIGMA = 73.899;
+// Lengths are in units of the scene, a picture 1080 high: the original's, for
+// a picture 720 high, times 1.5.
+
+/** How blurred the ring gets at the bottom of the picture. */
+const SIGMA = 110.85;
 /** How much film grain is added. */
 const GRAIN = 0.026;
-/** How far the ring is stretched downwards, in pixels. */
-const OFFSET = 26.762;
+/** How far the ring is stretched downwards. */
+const OFFSET = 40.143;
 
-/** The radius of the ring, in pixels. */
-const RADIUS = 128;
+/** The radius of the ring. */
+const RADIUS = 192;
 /** Half its thickness. */
 const THICKNESS = 0.25 * RADIUS;
 /** 2 draws a circle; raise it for a squircle, towards a rounded square. */
 const ROUNDNESS = 2;
 /** The blur at the top of the picture, where the ring is sharpest. */
-const SHARPEST = 4;
-/** How far the red and blue channels slide, in pixels. */
-const GHOSTING = 8;
-/**
- * The height, in pixels, of the picture the lengths above are meant for: the
- * picture is scaled from it, so the ring keeps its size at any resolution.
- */
-const REFERENCE = 720;
+const SHARPEST = 6;
+/** How far the red and blue channels slide. */
+const GHOSTING = 12;
 
 // --- The ring -----------------------------------------------------------------
 
@@ -92,11 +91,15 @@ const ring = (p: Vec2, sigma: number, scale: number) => {
 
 // --- The picture --------------------------------------------------------------
 
-/** One pass: each pixel blurs the ring three times, once per channel. */
-const image = (time: number, size: number) =>
-  compute([size, size], (pixel) => {
+/**
+ * One pass: each pixel blurs the ring three times, once per channel. `scale`
+ * turns units of the scene into pixels: the ring keeps its size at any
+ * resolution.
+ */
+const image = (time: number, width: number, height: number, scale: number) =>
+  compute([width, height], (pixel) => {
     "use gpu";
-    const scale = size / REFERENCE;
+    const size = vec2(width, height);
     const offset = OFFSET * scale;
     const uv = pixel / size;
     // From the middle of the picture, nudged down by half the stretch.
@@ -127,6 +130,5 @@ const image = (time: number, size: number) =>
 
 // --- The CPU ------------------------------------------------------------------
 
-// `size` is the side of the picture, in pixels.
-export const render = (time: number, _mouse?: unknown, size = 256) =>
-  image(time, size);
+export const render = ({ time, width, height, scale }: RenderContext) =>
+  image(time, width, height, scale);

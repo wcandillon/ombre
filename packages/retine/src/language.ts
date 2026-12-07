@@ -112,6 +112,33 @@ export type List<T, N extends number = 16> = T[] & {
   readonly [CAPACITY]?: N;
 };
 
+// Tuples. TypeScript writes the length of a tuple by listing its items,
+// `[Vec4, Vec4, Vec4, Vec4, Vec4]`, and types a literal, `[a, b, c]`, as an
+// array. `Tuple<Vec4, 5>` is that tuple type, and `tuple(a, b, c)` makes one.
+type Repeat<T, N extends number, R extends T[]> = R["length"] extends N
+  ? R
+  : Repeat<T, N, [...R, T]>;
+
+/**
+ * A tuple of `N` items of one type: `Tuple<Vec4, 3>` is `[Vec4, Vec4, Vec4]`.
+ * On the GPU, an `array<T, N>`. When `N` is not known, it is an array.
+ * TypeScript counts up to `N`, which it does up to 998.
+ */
+export type Tuple<T, N extends number> = number extends N
+  ? T[]
+  : Repeat<T, N, []>;
+
+// The constraint names `string` so that names keep their literal types, and
+// not `number`: `tuple(0, 0)` is a `[number, number]`, whose items can change.
+/**
+ * A tuple of what it is given: `tuple(a, b, c)` is a `[T, T, T]`, where the
+ * literal `[a, b, c]` is a `T[]`. It works on both sides: on the GPU, it is an
+ * `array<T, 3>`.
+ */
+export const tuple = <T extends (string | NonNullable<unknown>)[]>(
+  ...items: T
+): T => items;
+
 // `map` on a tuple is a tuple of the same length. The standard library types it
 // as an array, whose length is unknown; the length is what the GPU needs. This
 // changes types only: `map` already returns as many items as it was given.

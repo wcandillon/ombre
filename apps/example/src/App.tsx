@@ -1,6 +1,7 @@
 import { javascript } from "@codemirror/lang-javascript";
 import { githubLightInit } from "@uiw/codemirror-theme-github";
 import CodeMirror from "@uiw/react-codemirror";
+import type { Mouse } from "@wcandillon/retine";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 
 import { examples, linked, linkTo, type Example } from "./lib/examples";
@@ -8,9 +9,11 @@ import {
   compileSource,
   loadProgram,
   type Compiled,
-  type Mouse,
   type Picture,
 } from "./lib/playground";
+
+/** The scene, in its units: a 1080p picture. Its pixels are another matter. */
+const SCENE = { width: 1920, height: 1080 };
 
 const extensions = [javascript({ jsx: true, typescript: true })];
 const theme = githubLightInit({
@@ -49,9 +52,9 @@ export const App = () => {
   const [generation, setGeneration] = useState(0);
   const canvases = useRef<(HTMLCanvasElement | null)[]>([]);
   const mouse = useRef<Mouse>({ x: 0, y: 0, down: false });
-  // The side of the picture in device pixels: the canvas as it is shown,
-  // times the pixel ratio of the screen.
-  const size = useRef(512);
+  // The size of the picture in device pixels: the canvas as it is shown,
+  // times the pixel ratio of the screen. It has the aspect of the scene.
+  const size = useRef({ width: 384, height: 216 });
 
   const open = (next: Example) => {
     setExample(next);
@@ -73,13 +76,12 @@ export const App = () => {
     return () => removeEventListener("popstate", follow);
   }, []);
 
-  // The pointer over the picture, in the pixels of the grid it shows: the
-  // canvas is drawn at another size than the grid it holds.
+  // The pointer over the picture, in units of the scene: whatever the size
+  // of the canvas, and of the grid it shows.
   const point = (event: PointerEvent<HTMLCanvasElement>) => {
-    const canvas = event.currentTarget;
-    const box = canvas.getBoundingClientRect();
-    mouse.current.x = ((event.clientX - box.left) * canvas.width) / box.width;
-    mouse.current.y = ((event.clientY - box.top) * canvas.height) / box.height;
+    const box = event.currentTarget.getBoundingClientRect();
+    mouse.current.x = ((event.clientX - box.left) * SCENE.width) / box.width;
+    mouse.current.y = ((event.clientY - box.top) * SCENE.height) / box.height;
   };
 
   // Compile the program a moment after the last keystroke, then run it every
@@ -101,15 +103,24 @@ export const App = () => {
         const start = performance.now();
         let last = start;
         let fps = 0;
-        while (live) {
-          const shown = canvases.current[0]?.getBoundingClientRect().width ?? 0;
+        for (let count = 0; live; count++) {
+          const shown =
+            canvases.current[0]?.getBoundingClientRect().height ?? 0;
           if (shown > 0) {
-            size.current = Math.max(16, Math.round(shown * devicePixelRatio));
+            const height = Math.max(9, Math.round(shown * devicePixelRatio));
+            size.current = {
+              width: Math.round((height * SCENE.width) / SCENE.height),
+              height,
+            };
           }
           const frame = await program.frame(
-            (performance.now() - start) / 1000,
-            mouse.current,
-            size.current,
+            {
+              time: (performance.now() - start) / 1000,
+              frame: count,
+              mouse: mouse.current,
+              ...size.current,
+              scale: size.current.height / SCENE.height,
+            },
             canvases.current,
           );
           const now = performance.now();
@@ -213,8 +224,8 @@ export const App = () => {
                     ref={(canvas) => {
                       canvases.current[i] = canvas;
                     }}
-                    width={256}
-                    height={256}
+                    width={384}
+                    height={216}
                     onPointerDown={(event) => {
                       event.currentTarget.setPointerCapture(event.pointerId);
                       point(event);

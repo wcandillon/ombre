@@ -1,10 +1,10 @@
 ---
 title: Hello World
-description: Install Rétine, and draw a circle with a closure that crosses from the CPU to the GPU.
+description: Your first Rétine program
 ---
 
 Rétine is a small language inside TypeScript, compiled ahead of time to JavaScript and WGSL.
-You write one program: part of it runs on the CPU, part of it on the GPU, and a function made on one side can be called on the other.
+You write a single program, and its execution crosses two boundaries: from the CPU to the GPU, and from one GPU pass to the next.
 
 ## Install
 
@@ -21,6 +21,7 @@ A program is one file. This one draws a circle:
 ```tsx
 // hello.tsx
 import {
+  color,
   compute,
   length,
   mix,
@@ -69,7 +70,7 @@ export const render = () => {
   const drawings: Drawing[] = [
     {
       shape: circle({ c: vec2(128, 128), r: 64 }),
-      shade: gradient({ start: vec4(0, 1, 1, 1), end: vec4(1, 0, 1, 1) }),
+      shade: gradient({ start: color("cyan"), end: color("magenta") }),
     },
   ];
   return compute([256, 256], () => <Drawings drawings={drawings} />);
@@ -85,6 +86,10 @@ The function it returns is marked `"use gpu"`: it runs on the GPU, once per pixe
 It is a closure: it remembers `c` and `r`, and takes them with it across the boundary.
 
 Two parameter lists, two computers: `{ c, r }` is bound on the CPU, `p` on the GPU.
+Read `circle(props)(p)` as one function, partially applied at the boundary.
+
+`gradient` crosses the same way, with two colors.
+[`color`](./types.mdx#colors) makes them from their names, on the CPU: a string has no place on the GPU, a vector does.
 
 ### A component
 
@@ -169,7 +174,7 @@ export const render = (time: number) => {
   const drawings: Drawing[] = [
     {
       shape: circle({ c: vec2(128 + 48 * Math.cos(time), 128), r: 64 }),
-      shade: gradient({ start: vec4(0, 1, 1, 1), end: vec4(1, 0, 1, 1) }),
+      shade: gradient({ start: color("cyan"), end: color("magenta") }),
     },
   ];
   return compute([256, 256], () => <Drawings drawings={drawings} />);
@@ -179,6 +184,33 @@ export const render = (time: number) => {
 Every frame makes new closures, and a pass uploads them.
 Nothing is recompiled: the shader was written once, when the app was built.
 A second circle is one more item in the array. A new kind of shape, a box for instance, is a new shader.
+Shaders are compiled ahead of time, so they cannot be recompiled while the app runs. If you need runtime compilation, [let us know](https://github.com/wcandillon/retine/issues).
+
+## The second boundary
+
+The circle crossed one boundary, from the CPU to the GPU.
+The other one is between a GPU pass and the next, and its syntax is JSX: an element such as `<Drawings drawings={tiled} />` is a function and its props, invoked in the next pass.
+
+```tsx
+// Pass one, per tile: keep the drawings that touch the tile.
+const Tile = ({ tile, drawings }: { tile: Vec2; drawings: Drawing[] }) => {
+  "use gpu";
+  const tiled = drawings.filter(({ shape }) => touches(shape, tile));
+  return <Drawings drawings={tiled} />;
+};
+
+const tiles = compute([16, 16], (tile) => <Tile tile={tile} drawings={drawings} />);
+// Pass two, per pixel: render what its tile kept.
+const image = await compute([256, 256], (p) => {
+  "use gpu";
+  return tiles.at(p / 16);
+});
+```
+
+`Tile` draws nothing: it hands what it kept to the next pass, which renders it.
+Read the whole program as one function, partially applied at each boundary: `circle(props)(p)` across the CPU and the GPU, and `Drawings(props)(p)` across passes.
+
+[Components](./components.mdx#two-passes) builds this program step by step.
 
 ## Try it in the playground
 
@@ -194,11 +226,24 @@ yarn workspace example dev
 
 ### A playground program
 
-A playground program exports `render(time, mouse, size)`:
+A playground program exports `render`, called every frame with a [`RenderContext`](https://github.com/wcandillon/retine/blob/main/packages/retine/src/context.ts):
 
-- `time` is in seconds.
-- `mouse` is the pointer over the picture: `{ x, y, down }`, in the picture's pixels from the top left.
-- `size` is the side of the picture, in device pixels. A program draws at that size for a sharp picture, or smaller when it cannot afford it.
+```tsx
+export const render = ({ time, frame, mouse, width, height, scale }: RenderContext) => ...
+```
+
+- `time` is in seconds, and `frame` counts the frames from 0.
+- The picture is 16:9. A scene is laid out in units of a 1080p picture, 1920 by 1080, whatever its size in pixels.
+- `mouse` is the pointer over the picture: `{ x, y, down }`, in those units, from the top left.
+- `width` and `height` are the size of the picture, in device pixels. A program draws at that size for a sharp picture, or smaller when it cannot afford it.
+- `scale` turns units into pixels: `height / 1080`.
+
+A scene in units does not change with the size of the picture: the pixel does. A component turns it into units, and the distance back into pixels for a one-pixel edge:
+
+```tsx
+const { p, screen } = useCompute();
+dst = mix(dst, shade(p / screen), saturate(0.5 - shape(p / scale) * scale));
+```
 
 It returns a pass, or an object of passes to see several pictures side by side, each under its key:
 

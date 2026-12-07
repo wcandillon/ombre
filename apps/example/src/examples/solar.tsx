@@ -11,6 +11,7 @@ import {
   vec2,
   vec3,
   vec4,
+  type RenderContext,
   type Vec3,
 } from "@wcandillon/retine";
 
@@ -25,8 +26,11 @@ import {
 
 // --- Parameters (edit me) -----------------------------------------------------
 
-/** The center of the sun, where the picture goes from -1 to 1 (y points down). */
-const CENTER = vec2(1, -1);
+/**
+ * The center of the sun, where the picture goes from -1 to 1 in height (y
+ * points down): at 16:9, the top right corner is (16 / 9, -1).
+ */
+const CENTER = vec2(16 / 9, -1);
 const RADIUS = 1.8;
 /** The color of the glow, before tanh: its ratios are the hue, its size how far it reaches. */
 const COLOR = vec3(1, 0.4, 0.2);
@@ -43,11 +47,10 @@ const tanh = (x: Vec3) => {
   return 1 - 2 / (exp(2 * x) + 1);
 };
 
-// `size` is the side of the picture, in pixels.
-export const render = (time: number, _mouse?: unknown, size = 256) =>
-  compute([size, size], (pixel) => {
+export const render = ({ time, width, height }: RenderContext) =>
+  compute([width, height], (pixel) => {
     "use gpu";
-    const screen = vec2(size, size);
+    const screen = vec2(width, height);
     const uv = (2 * pixel - screen) / screen.y;
 
     // The signed distance to the rim: positive inside the sun.

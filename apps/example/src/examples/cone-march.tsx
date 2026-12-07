@@ -18,6 +18,7 @@ import {
   vec2,
   vec3,
   vec4,
+  type RenderContext,
   type Vec2,
   type Vec3,
 } from "@wcandillon/retine";
@@ -140,10 +141,10 @@ const SUN = vec3(1.3, 1, 0.7);
 /** Towards the sun. */
 const LIGHT = vec3(-0.6656, 0.4992, 0.5547);
 
-// `size` is the side of the picture, in pixels.
-const rayThrough = (pixel: Vec2, size: number) => {
+// `size` is the size of the picture, in pixels: its height goes from -1 to 1.
+const rayThrough = (pixel: Vec2, size: Vec2) => {
   "use gpu";
-  const uv = (pixel * 2 - size) / size;
+  const uv = (pixel * 2 - size) / size.y;
   // The camera looks a little down, at the floor.
   return normalize(vec3(uv.x, -uv.y - 0.3, -FOCAL));
 };
@@ -161,12 +162,12 @@ const toScreen = (col: Vec3) => {
 };
 
 /** The light that leaves `at`, a point of the scene, towards the eye along `rd`. */
-const shade = (things: Thing[], at: Vec3, rd: Vec3, t: number, size: number) => {
+const shade = (things: Thing[], at: Vec3, rd: Vec3, t: number, height: number) => {
   "use gpu";
   const n = normalAt(things, at);
   const mirror = reflect(rd, n);
   // How wide a pixel is, on the floor at that distance.
-  const footprint = (t * 2) / (size * FOCAL * max(abs(rd.y), 0.05));
+  const footprint = (t * 2) / (height * FOCAL * max(abs(rd.y), 0.05));
   const material = materialAt(things, at, footprint);
   const col = material.xyz;
   const ks = material.w;
@@ -210,14 +211,14 @@ const shade = (things: Thing[], at: Vec3, rd: Vec3, t: number, size: number) => 
 const Sky = () => {
   "use gpu";
   const { p, screen } = useCompute();
-  return toScreen(skyAlong(rayThrough(p, screen.x)));
+  return toScreen(skyAlong(rayThrough(p, screen)));
 };
 
 // What a pixel renders otherwise: a march that starts where its tile stopped.
 const March = ({ things, eye, start }: { things: Thing[]; eye: Vec3; start: number }) => {
   "use gpu";
   const { p, screen } = useCompute();
-  const dir = rayThrough(p, screen.x);
+  const dir = rayThrough(p, screen);
 
   let t = start;
   let hit = 0;
@@ -235,7 +236,7 @@ const March = ({ things, eye, start }: { things: Thing[]; eye: Vec3; start: numb
   if (hit < 0.5) {
     return toScreen(skyAlong(dir));
   }
-  return toScreen(shade(things, eye + dir * t, dir, t, screen.x));
+  return toScreen(shade(things, eye + dir * t, dir, t, screen.y));
 };
 
 // Runs once per tile. It marches one cone that contains every ray of the
@@ -243,12 +244,12 @@ const March = ({ things, eye, start }: { things: Thing[]; eye: Vec3; start: numb
 // pixels the rest of the program: where to start from, or just the sky.
 const Tile = ({ tile, things, eye }: { tile: Vec2; things: Thing[]; eye: Vec3 }) => {
   "use gpu";
-  // The pass runs once per tile: the picture is TILE times wider.
-  const size = useCompute().screen.x * TILE;
+  // The pass runs once per tile: the picture is TILE times larger.
+  const size = useCompute().screen * TILE;
   const dir = rayThrough((tile + 0.5) * TILE, size);
   // How fast the rays of one tile spread: at a distance t, none is further
   // than t * spread from the ray through the center of the tile.
-  const spread = ((TILE / size) * 1.4143) / 1.5;
+  const spread = ((TILE / size.y) * 1.4143) / 1.5;
   let t = 0;
   for (let i = 0; i < 64; i++) {
     const d = nearest(things, eye + dir * t);
@@ -264,9 +265,10 @@ const Tile = ({ tile, things, eye }: { tile: Vec2; things: Thing[]; eye: Vec3 })
   return <March things={things} eye={eye} start={t} />;
 };
 
-// `size` is the side of the picture, in pixels: rounded up to whole tiles.
-export const render = (time: number, _mouse?: unknown, size = 256) => {
-  const tiles = Math.ceil(size / TILE);
+// The picture is rounded up to whole tiles.
+export const render = ({ time, width, height }: RenderContext) => {
+  const columns = Math.ceil(width / TILE);
+  const rows = Math.ceil(height / TILE);
   const things: Thing[] = [
     {
       solid: sphere({ c: vec3(-1.2, 1 + 0.4 * Math.sin(time * 2), 0), r: 0.8 }),
@@ -283,9 +285,9 @@ export const render = (time: number, _mouse?: unknown, size = 256) => {
   ];
   const eye = vec3(0, 1.6, 5);
   // Pass one, per tile of 8 by 8 pixels.
-  const cones = compute([tiles, tiles], (tile) => <Tile tile={tile} things={things} eye={eye} />);
+  const cones = compute([columns, rows], (tile) => <Tile tile={tile} things={things} eye={eye} />);
   // Pass two, per pixel: render what its tile handed over.
-  const image = compute([tiles * TILE, tiles * TILE], (p) => {
+  const image = compute([columns * TILE, rows * TILE], (p) => {
     "use gpu";
     return cones.at(p / TILE);
   });

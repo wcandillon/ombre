@@ -1,14 +1,29 @@
 ---
 title: Types
-description: The types of your program are its layouts. What each TypeScript type becomes in WGSL, with examples.
+description: How TypeScript types map to the GPU
 ---
 
 A value that crosses from the CPU to the GPU is written into a buffer, so it needs a layout: where each field sits.
 In Rétine, you never write one. The types of your program are the layouts.
 
+## TypeScript, with operators
+
+A program is TypeScript, and one thing TypeScript does not have: operators on vectors.
+`p - c` on two `Vec2` is a type error there. So a program is checked by [tsover](https://tsover.swmansion.com/), a TypeScript with operator overloading, where it is a `Vec2`:
+
+```tsx
+const circle = ({ c, r }: { c: Vec2; r: number }): Shape => (p) => {
+  "use gpu";
+  return length(p - c) - r;
+};
+```
+
+The compiler comes with tsover. For your editor to agree with it, [make tsover your TypeScript](./hello-world.mdx#typescript).
+The rest is plain TypeScript: the types you already write, which this page maps to WGSL.
+
 ## How it works
 
-Take a material. In a Rétine program, it is a TypeScript type:
+Take a material. It is a TypeScript type:
 
 ```tsx
 interface Material {
@@ -95,7 +110,7 @@ That goes for everything that crosses a boundary:
 | `Vec3` | `vec3f` | 12 | 16 |
 | `Vec4` | `vec4f` | 16 | 16 |
 | An object type | A struct, fields in order | Its fields, padded | The largest of its fields |
-| A tuple, `[T, T, T]` | `array<T, 3>`, stored inline | 3 strides of `T` | That of `T` |
+| A tuple, `[T, T, T]` or `Tuple<T, 3>` | `array<T, 3>`, stored inline | 3 strides of `T` | That of `T` |
 | An array, `T[]` | A storage buffer, `array<T>` | None where it is held | |
 | A filtered array | `View`: a count and 16 indices, or as many as its `List` type holds | 68 for 16 | 4 |
 | A filtered tuple | A struct: a count, then room for as many items as the tuple | The count, then `N` strides of `T` | That of `T`, at least 4 |
@@ -116,6 +131,7 @@ scene.tsx:12:5 the type string has no place on the GPU
 ```
 
 The rest of this page takes each row in turn.
+One of them TypeScript writes poorly, the tuple: Rétine adds [a type and a function](#writing-tuples) for it.
 
 ## Numbers
 
@@ -154,6 +170,22 @@ In a buffer, it is its components as floats, one after the other.
 
 A `vec3f` takes 12 bytes and is aligned like a `vec4f`, on 16.
 The 4 bytes after it are free: the next field can sit there if it is a number.
+
+### Colors
+
+A color is a `Vec4`: red, green, blue and alpha, from 0 to 1.
+`color` makes one on the CPU, from a name or from hex:
+
+```tsx
+import { color } from "@wcandillon/retine";
+
+color("cyan"); // vec4(0, 1, 1, 1)
+color("#40e0d0"); // or #rgb, #rgba, #rrggbbaa
+```
+
+A string has no place on the GPU, so the name is turned into a vector before it crosses.
+The names are a few of CSS's, and a name `color` does not know is a type error.
+`colors` takes several, and returns as many: see [Writing tuples](#writing-tuples).
 
 ## Objects
 
@@ -259,16 +291,85 @@ A `Triangle` takes 24 bytes: three items, 8 bytes apart.
 Items are one stride apart, so `[Vec3, Vec3]` takes 32 bytes, not 24.
 
 The items of a tuple have one type, and none is optional.
-`map` on a tuple is a tuple of the same length, and `filter` keeps its items in place: see [Arrays](./arrays.mdx#tuples).
-On the CPU, a tuple is an array of that length. On the GPU, a tuple literal needs its type:
+On the CPU, a tuple is an array of that length.
+
+### Writing tuples
+
+TypeScript checks tuples well: two items are refused where three are expected.
+It writes them poorly, in three ways, and Rétine has an answer for each.
+
+**The type lists its items.** Five colors are a `[Vec4, Vec4, Vec4, Vec4, Vec4]`.
+`Tuple<T, N>` is the same type, written with its length:
 
 ```tsx
-const pair: [number, number] = [cell.x, 1];
+import { type Tuple } from "@wcandillon/retine";
+
+const stripes = ({ stops }: { stops: Tuple<Vec4, 5> }): Shade => (uv) => {
+  "use gpu";
+  return stops[floor(fract(uv.y) * stops.length)];
+};
+```
+
+```wgsl
+struct Shade_1 {
+  stops: array<vec4f, 5>,
+}
+```
+
+**A literal is an array.** TypeScript types `[a, b]` as a `T[]`, whose length it does not know, unless a tuple is asked for where the literal stands.
+`tuple(a, b)` is a tuple wherever it stands, on the CPU and on the GPU:
+
+```tsx
+import { tuple } from "@wcandillon/retine";
+
+const pair: [number, number] = [cell.x, 1]; // a literal needs its type
+const same = tuple(cell.x, 1); // tuple does not
 ```
 
 ```wgsl
 let pair = array<f32, 2>(_cell.x, 1.0);
+let same = array<f32, 2>(_cell.x, 1.0);
 ```
+
+**Methods forget the length.** TypeScript types `map` on a tuple as an array.
+Rétine types it as a tuple of the same length, and `filter` keeps its items in place: see [Arrays](./arrays.mdx#tuples).
+
+`colors` is that `map`, over [`color`](#colors): given five names, it returns five colors.
+
+```tsx
+const stops = colors(["navy", "indigo", "crimson", "orange", "gold"]); // a Tuple<Vec4, 5>
+const shade = stripes({ stops });
+```
+
+With a name less, TypeScript refuses the call:
+
+```
+Type '[Vec4, Vec4, Vec4, Vec4]' is not assignable to type '[Vec4, Vec4, Vec4, Vec4, Vec4]'.
+  Source has 4 element(s) but target requires 5.
+```
+
+### A function for any length
+
+A function can take a tuple of any length. Like every [generic function](#generics), it is compiled once per type it is called with: here, once per length.
+
+```tsx
+const ramp = <T extends readonly Vec4[]>(stops: T, t: number): Vec4 => {
+  "use gpu";
+  const x = saturate(t) * (stops.length - 1);
+  const i = floor(min(x, stops.length - 1.001));
+  return mix(stops[i], stops[i + 1], x - i);
+};
+```
+
+Called with three stops and with five, it is two functions:
+
+```wgsl
+fn ramp(_a0: array<vec4f, 3>, _a1: f32, _ctx: Ctx) -> vec4f { /* ... */ }
+
+fn ramp_2(_a0: array<vec4f, 5>, _a1: f32, _ctx: Ctx) -> vec4f { /* ... */ }
+```
+
+A closure cannot do that: what it captures is laid out once, so the tuple it captures has one length.
 
 ## Arrays
 

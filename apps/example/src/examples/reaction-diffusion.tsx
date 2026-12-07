@@ -16,19 +16,21 @@ import {
   vec3,
   vec4,
   type Grid,
+  type RenderContext,
   type Vec2,
 } from "@wcandillon/retine";
 
 // Gray-Scott reaction-diffusion: two chemicals, A and B, that diffuse and
-// react. A cell holds their concentrations as (a, b).
-const N = 256;
+// react. A cell holds their concentrations as (a, b). The grid is 16:9.
+const WIDTH = 384;
+const HEIGHT = 216;
 
 // The feed and kill rates change across the grid, so that each region grows
 // its own pattern: spots on the left, then worms, then mazes at the bottom
 // right.
 const rates = (cell: Vec2) => {
   "use gpu";
-  const uv = cell / N;
+  const uv = cell / vec2(WIDTH, HEIGHT);
   return vec2(mix(0.03, 0.046, uv.x), mix(0.064, 0.0595, uv.y));
 };
 
@@ -39,9 +41,9 @@ const random = (cell: Vec2) => {
 
 // A everywhere, and B in a few spots.
 const seed = () =>
-  compute([N, N], (cell) => {
+  compute([WIDTH, HEIGHT], (cell) => {
     "use gpu";
-    const blob = step(length(cell - N / 2), 8);
+    const blob = step(length(cell - vec2(WIDTH, HEIGHT) / 2), 8);
     // A few squares of 4 by 4 cells: a single cell of B would die out.
     const specks = step(0.98, random(floor(cell / 4)));
     return vec2(1, saturate(blob + specks));
@@ -49,7 +51,7 @@ const seed = () =>
 
 // One step of the simulation, from the state of the step before.
 const react = (state: Grid<Vec2>) =>
-  compute([N, N], (cell) => {
+  compute([WIDTH, HEIGHT], (cell) => {
     "use gpu";
     const here = state.at(cell);
     // How much more of each chemical the neighbors hold.
@@ -88,12 +90,12 @@ const bAt = (state: Grid<Vec2>, at: Vec2) => {
   return mix(top, bottom, f.y);
 };
 
-// The picture: B as a glossy relief, lit from the top left.
-// `size` is the side of the picture, in pixels.
-const show = (state: Grid<Vec2>, size: number) =>
-  compute([size, size], (p) => {
+// The picture: B as a glossy relief, lit from the top left. It is `width` by
+// `height` pixels, 16:9 as the grid.
+const show = (state: Grid<Vec2>, width: number, height: number) =>
+  compute([width, height], (p) => {
     "use gpu";
-    const at = ((p + 0.5) * N) / size;
+    const at = ((p + 0.5) * HEIGHT) / height;
     const b = bAt(state, at);
     const slope = vec2(
       bAt(state, at + vec2(0.5, 0)) - bAt(state, at - vec2(0.5, 0)),
@@ -114,17 +116,17 @@ const show = (state: Grid<Vec2>, size: number) =>
     const rim = pow(1 - n.z, 2) * 2.5;
     const col = ink * diffuse + vec3(gloss * 0.8) + vec3(0.3, 0.6, 0.8) * rim * t;
     // Darker at the corners.
-    const r = length(p / size - 0.5);
+    const r = length(p / vec2(width, height) - 0.5);
     return vec4(col * (1 - 0.5 * r * r), 1);
   });
 
 let state: Grid<Vec2> | undefined;
 
-export const render = (_time?: number, _mouse?: unknown, size = 256) => {
+export const render = ({ width, height }: RenderContext) => {
   state ??= seed();
   // Sixteen steps of the simulation per frame: sixteen passes, one kernel.
   for (let i = 0; i < 16; i++) {
     state = react(state);
   }
-  return show(state, size);
+  return show(state, width, height);
 };

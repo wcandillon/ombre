@@ -16,13 +16,15 @@ That size comes from the types of your program.
 
 | TypeScript | How long | On the GPU |
 | --- | --- | --- |
-| A tuple, `[T, T, T]` | Known from its type | `array<T, 3>`, held in place |
+| A tuple, `[T, T, T]` or `Tuple<T, 3>` | Known from its type | `array<T, 3>`, held in place |
 | An array, `T[]` | Known when the pass runs | A storage buffer, uploaded by the CPU |
 | A list, `List<T, N>` | At most `N` | A count, then up to `N` items or indices |
 
 The length of a tuple is part of its type.
 The length of an array is not: it is a buffer the CPU uploads, as long as you like, and it is read where it is, never copied.
 A list is what `filter` keeps: as many items as it found, up to its capacity.
+
+A tuple type is also written `Tuple<T, 3>`, and `tuple(a, b, c)` makes a tuple: see [Types](./types.mdx#writing-tuples).
 
 ## What each method returns
 
