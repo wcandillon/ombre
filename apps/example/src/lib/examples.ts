@@ -6,6 +6,7 @@ import hello from "../examples/hello.tsx?raw";
 import holofoilDice from "../examples/holofoil-dice.tsx?raw";
 import infinitePong from "../examples/infinite-pong.tsx?raw";
 import misprint from "../examples/misprint.tsx?raw";
+import rayMarching from "../examples/ray-marching.tsx?raw";
 import spaced from "../examples/spaced.tsx?raw";
 import voxelFlow from "../examples/voxel-flow.tsx?raw";
 
@@ -55,13 +56,21 @@ export const importsOf = (source: string, texts = modules) => {
   return found.map((name) => [name, texts[name]] as const);
 };
 
-// The flowers first, then shaders forked from compute.toys.
+// Hello World and Ray Marching first, then the flowers, then shaders forked
+// from compute.toys.
 export const examples: Example[] = [
   {
     id: "hello",
     name: "Hello World",
     title: "One flower: a closure, in one pass",
     source: hello,
+  },
+  {
+    id: "ray-marching",
+    name: "Ray Marching",
+    title:
+      "Ray Marching: distance functions to primitives, antialiased only on the edges, in a second pass",
+    source: rayMarching,
   },
   {
     id: "four-flowers",

@@ -23,6 +23,8 @@ const EXAMPLES: [id: string, frames: number][] = [
   ["spaced", 1],
   ["holofoil-dice", 1],
   ["voxel-flow", 30],
+  // Forked from Shadertoy.
+  ["ray-marching", 1],
 ];
 
 test.each(EXAMPLES)("%s", async (id, frames) => {
@@ -31,7 +33,8 @@ test.each(EXAMPLES)("%s", async (id, frames) => {
   for (let frame = 1; frame < frames; frame++) {
     out = program.render(contextAt(frame));
   }
-  // One pass, or an object of passes: the first one is the picture.
-  const image = typeof out.then === "function" ? out : Object.values(out)[0];
+  // One pass, or an object of passes: the picture is the one called "Final
+  // result", or else the first one.
+  const image = typeof out.then === "function" ? out : (out["Final result"] ?? Object.values(out)[0]);
   await checkImageData(toImage(await image), `snapshots/examples/${id}.png`);
 }, 120_000);
