@@ -22,12 +22,19 @@ export interface Tile {
 /**
  * Compiles a program and loads its CPU half. `file` is relative to the
  * package. A module it imports from next to it is inlined, as the playground
- * does. Both halves are written to .retine/, to be read when a test fails.
+ * does. Both halves are written to .retine/, to be read when a test fails,
+ * at the program's own path: two programs of the same name (the playground's
+ * hello and the documentation's) must not share a module, which an import
+ * would load only once.
  */
 export const load = async (file: string) => {
   const at = path.resolve(".", file);
   const { js, manifest } = compile(at, { source: inline(at) });
-  const out = path.resolve(".retine", path.basename(file).replace(/\.tsx?$/, ".mjs"));
+  const rel = path
+    .relative(".", at)
+    .replace(/^(\.\.\/)+/, "")
+    .replace(/^\.retine\//, "");
+  const out = path.resolve(".retine", rel.replace(/\.tsx?$/, ".mjs"));
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, js);
   manifest.kernels.forEach((kernel, i) => {
@@ -53,6 +60,30 @@ export const contextAt = (
   height: 216,
   scale: 216 / 1080,
 });
+
+/**
+ * What `program` renders at its `frames`th frame, played as a page plays it,
+ * in `out`: a pass is a thenable, which an async function would read back.
+ * Each frame waits for the one before to finish on the GPU. Queued all at
+ * once, hundreds of frames are more work than a slow GPU (CI's virtual one)
+ * takes before it gives up the device, and the buffers of the frames before
+ * are not recycled in between.
+ */
+export const play = async (
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  program: { render: (context: any) => any },
+  frames: number,
+  context: (frame: number) => unknown = contextAt,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+): Promise<{ out: any }> => {
+  const { device } = globalThis as unknown as { device: GPUDevice };
+  let out = program.render(context(0));
+  for (let frame = 1; frame < frames; frame++) {
+    await device.queue.onSubmittedWorkDone();
+    out = program.render(context(frame));
+  }
+  return { out };
+};
 
 /** The colors a pass computed, as an 8-bit image. */
 export const toImage = ({ width, height, values }: { width: number; height: number; values: unknown[] }) => {

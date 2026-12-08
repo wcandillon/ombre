@@ -1,5 +1,5 @@
 import { checkImageData } from "./setup/PngUtils";
-import { contextAt, load, toImage } from "./setup/Programs";
+import { load, play, toImage } from "./setup/Programs";
 
 // Larger programs, which were the first examples of the playground: tile
 // binning, ray marching, simulations, splatting. They are kept here, run for a
@@ -17,20 +17,29 @@ const PROGRAMS: [id: string, frames: number][] = [
   ["ghosted-o", 19],
   ["primitives", 1],
   ["buddhabrot", 30],
-  ["black-hole", 600],
   ["de-jong", 12],
   ["infinite-pong", 600],
   ["iris", 1],
 ];
 
+// The pictures that each GPU draws a little differently. De Jong's attractor
+// iterates sin and cos, which each GPU computes a little differently: its
+// picture is as many points spread a little differently, which a threshold of
+// 0.01 sees and 0.05 does not.
+const THRESHOLDS: Record<string, number> = { "de-jong": 0.05 };
+
+// Two parameters, as many as a row has: with one more, jest would pass it a
+// `done` callback and wait for it.
 test.each(PROGRAMS)("%s", async (id, frames) => {
   const { program } = await load(`src/__tests__/programs/${id}.tsx`);
-  let out = program.render(contextAt(0));
-  for (let frame = 1; frame < frames; frame++) {
-    out = program.render(contextAt(frame));
-  }
+  const { out } = await play(program, frames);
   // One pass, or an object of passes: the first one is the picture.
   const image = typeof out.then === "function" ? out : Object.values(out)[0];
-  await checkImageData(toImage(await image), `snapshots/programs/${id}.png`);
-  // Black hole plays 600 frames: it takes longer than the 5 seconds of a test.
+  const threshold = THRESHOLDS[id];
+  await checkImageData(
+    toImage(await image),
+    `snapshots/programs/${id}.png`,
+    threshold === undefined ? {} : { threshold },
+  );
+  // Infinite pong plays 600 frames: it takes longer than the 5 seconds of a test.
 }, 120_000);

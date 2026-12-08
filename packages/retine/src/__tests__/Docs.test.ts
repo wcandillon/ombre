@@ -1,5 +1,5 @@
 import { checkImageData } from "./setup/PngUtils";
-import { load, tileImage, toImage } from "./setup/Programs";
+import { load, play, tileImage, toImage } from "./setup/Programs";
 
 // The pictures of the documentation (apps/docs/public/images): the programs of
 // the playground, larger than their snapshots, and the four flowers of the home
@@ -33,10 +33,7 @@ const context = (frame: number, width: number, height: number) => ({
 
 test.each(EXAMPLES)("%s", async (id, frames) => {
   const { program } = await load(`../../apps/example/src/examples/${id}.tsx`);
-  let out = program.render(context(0, 960, 540));
-  for (let frame = 1; frame < frames; frame++) {
-    out = program.render(context(frame, 960, 540));
-  }
+  const { out } = await play(program, frames, (frame) => context(frame, 960, 540));
   // One pass, or an object of passes: each one is a picture.
   const passes: [string, PromiseLike<never>][] =
     typeof out.then === "function" ? [["", out]] : Object.entries(out);

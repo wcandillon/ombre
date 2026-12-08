@@ -1,5 +1,5 @@
 import { checkImageData } from "./setup/PngUtils";
-import { contextAt, load, toImage } from "./setup/Programs";
+import { load, play, toImage } from "./setup/Programs";
 
 // The programs of the playground (apps/example), run here for a number of
 // frames. A simulation keeps its state from one frame to the next, so its
@@ -29,10 +29,7 @@ const EXAMPLES: [id: string, frames: number][] = [
 
 test.each(EXAMPLES)("%s", async (id, frames) => {
   const { program } = await load(`../../apps/example/src/examples/${id}.tsx`);
-  let out = program.render(contextAt(0));
-  for (let frame = 1; frame < frames; frame++) {
-    out = program.render(contextAt(frame));
-  }
+  const { out } = await play(program, frames);
   // One pass, or an object of passes: the picture is the one called "Final
   // result", or else the first one.
   const image = typeof out.then === "function" ? out : (out["Final result"] ?? Object.values(out)[0]);
