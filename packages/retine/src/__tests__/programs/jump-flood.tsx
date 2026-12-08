@@ -3,10 +3,10 @@ import {
   cos,
   distance,
   floor,
-  fract,
+  f32,
   mix,
-  sin,
   smoothstep,
+  u32,
   vec2,
   vec3,
   vec4,
@@ -58,6 +58,17 @@ const jump = (grid: Grid<Vec3>, reach: number) =>
     return best;
   });
 
+/**
+ * PCG's hash: integers give the same bits on every GPU, where a hash of
+ * `sin` depends on how precisely each one computes it.
+ */
+const hash = (x: u32): u32 => {
+  "use gpu";
+  const state = x * 747796405 + 2891336453;
+  const word = ((state >> ((state >> 28) + 4)) ^ state) * 277803737;
+  return (word >> 22) ^ word;
+};
+
 // The picture: one color per point, darker away from it. It is `width` by
 // `height` pixels, 16:9 as the grid: each pixel asks its cell for the nearest
 // point, and measures the distance from where it is.
@@ -67,7 +78,7 @@ const show = (grid: Grid<Vec3>, width: number, height: number) =>
     const at = ((pixel + 0.5) * HEIGHT) / height;
     const point = grid.at(floor(at));
     const far = distance(point.xy, at);
-    const hue = fract(sin(point.z * 12.9898) * 43758.5453);
+    const hue = f32(hash(u32(point.z)) >> 8) / 16777216;
     const color = cos((vec3(0, 0.33, 0.67) + hue) * 6.2832) * 0.5 + 0.5;
     const shaded = mix(color, color * 0.35, smoothstep(0, 60, far));
     return vec4(mix(vec3(1), shaded, smoothstep(1.5, 3, far)), 1);

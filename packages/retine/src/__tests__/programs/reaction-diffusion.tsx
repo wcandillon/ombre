@@ -1,6 +1,7 @@
 import {
   compute,
   dot,
+  f32,
   floor,
   fract,
   length,
@@ -9,9 +10,9 @@ import {
   normalize,
   pow,
   saturate,
-  sin,
   smoothstep,
   step,
+  u32,
   vec2,
   vec3,
   vec4,
@@ -34,9 +35,21 @@ const rates = (cell: Vec2) => {
   return vec2(mix(0.03, 0.046, uv.x), mix(0.064, 0.0595, uv.y));
 };
 
+/**
+ * PCG's hash: integers give the same bits on every GPU, where a hash of
+ * `sin` depends on how precisely each one computes it.
+ */
+const hash = (x: u32): u32 => {
+  "use gpu";
+  const state = x * 747796405 + 2891336453;
+  const word = ((state >> ((state >> 28) + 4)) ^ state) * 277803737;
+  return (word >> 22) ^ word;
+};
+
+/** A number in [0, 1) for a cell: its 24 high bits, which an f32 holds exactly. */
 const random = (cell: Vec2) => {
   "use gpu";
-  return fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+  return f32(hash(u32(cell.x) + hash(u32(cell.y))) >> 8) / 16777216;
 };
 
 // A everywhere, and B in a few spots.

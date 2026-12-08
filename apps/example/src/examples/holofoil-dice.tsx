@@ -11,6 +11,7 @@ import {
   compute,
   dot,
   exp,
+  f32,
   floor,
   fract,
   length,
@@ -20,6 +21,7 @@ import {
   cos,
   smoothstep,
   step,
+  u32,
   vec2,
   vec3,
   vec4,
@@ -36,14 +38,33 @@ const rot = (v: Vec2, a: number) => {
   return vec2(v.x * c + v.y * s, v.y * c - v.x * s);
 };
 
+/**
+ * PCG's hash. The original hashes a cell with `sin`, whose large arguments
+ * each GPU computes a little differently: integers give the same bits on all.
+ */
+const pcg = (x: u32): u32 => {
+  "use gpu";
+  const state = x * 747796405 + 2891336453;
+  const word = ((state >> ((state >> 28) + 4)) ^ state) * 277803737;
+  return (word >> 22) ^ word;
+};
+
+/** A cell's bits. Its coordinates are whole: moved off 0, they are exact u32s. */
+const cellHash = (p: Vec3) => {
+  "use gpu";
+  const q = p + 1048576;
+  return pcg(u32(q.x) + pcg(u32(q.y) + pcg(u32(q.z))));
+};
+
+/** Two numbers in [0, 1) for a cell: 24 bits each, which an f32 holds exactly. */
 const hash = (p: Vec3) => {
   "use gpu";
-  return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5);
+  return f32(cellHash(p) >> 8) / 16777216;
 };
 
 const hash2 = (p: Vec3) => {
   "use gpu";
-  return fract(sin(dot(p, vec3(43.7, 78.2, 123.4))) * 127.1);
+  return f32(pcg(cellHash(p)) >> 8) / 16777216;
 };
 
 /** WGSL's `tanh`, which Rétine does not have. */
