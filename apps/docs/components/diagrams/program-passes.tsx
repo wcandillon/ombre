@@ -1,6 +1,6 @@
 import { Arrow, Box, Figure } from "./figure";
 
-/** What the compiler makes of one program, top to bottom. */
+/** What one program holds, top to bottom. */
 const PARTS = [
   { label: "render()", note: "runs on the CPU", tone: "cpu" },
   { label: '"use gpu"', note: "runs on the GPU", tone: "gpu" },
@@ -12,106 +12,125 @@ const PARTS = [
  * pass sits after an ellipsis, to say that there can be any number of them.
  */
 const OUTPUTS = [
-  { name: "program.js", note: "JavaScript", tone: "cpu", y: 36 },
-  { name: "pass 1", note: "WGSL", tone: "gpu", y: 92 },
-  { name: "pass 2", note: "WGSL", tone: "gpu", y: 148 },
-  { name: "pass n", note: "WGSL", tone: "gpu", y: 240 },
+  { name: "program.js", note: "JavaScript", tone: "cpu", y: 4 },
+  { name: "pass 1", note: "WGSL", tone: "gpu", y: 66 },
+  { name: "pass 2", note: "WGSL", tone: "gpu", y: 112 },
+  { name: "pass n", note: "WGSL", tone: "gpu", y: 174 },
 ] as const;
 
-const OUT = { x: 436, w: 308, h: 44 };
-const COMPILE = { x: 262, y: 128, w: 128, h: 64 };
-const MID = COMPILE.y + COMPILE.h / 2;
+/** The module: a group, its title in its corner, then its parts. */
+const MODULE = { w: 224, title: 34, inset: 12, part: 52, gap: 8 };
+const HEIGHT =
+  MODULE.title +
+  PARTS.length * (MODULE.part + MODULE.gap) -
+  MODULE.gap +
+  MODULE.inset;
+const MID = HEIGHT / 2;
+const OUT = { x: 432, w: 228, h: 40 };
+/** Where the arrow out of the module splits, one branch per output. */
+const SPLIT = 392;
+/** The space between a box and the end of an arrow. */
+const CLEAR = 6;
 
 /** One program, compiled once into JavaScript and any number of passes. */
 export function ProgramPasses() {
+  const from = MODULE.w + CLEAR;
+  const to = OUT.x - CLEAR;
+  const last = OUTPUTS.length - 1;
   return (
     <Figure
-      viewBox="0 0 760 300"
+      viewBox={`-1 -1 ${OUT.x + OUT.w + 2} ${HEIGHT + 2}`}
       label="One module, program.tsx, holds code that runs on the CPU, functions marked use gpu that run on the GPU, and JSX elements that run in the next pass. The compiler runs once, when the app is built, and turns it into program.js for the CPU and one WGSL module for each pass: pass 1, pass 2, and so on up to pass n, as many as the program needs."
       caption="The compiler runs once, when the app is built: one program becomes JavaScript for the CPU and one WGSL module for each of its passes, however many it has."
     >
-      {/* Column headers */}
-      <text className="rd-k" x={16} y={22}>
-        one program
-      </text>
-      <text className="rd-k" x={COMPILE.x} y={22}>
-        when it is built
-      </text>
-      <text className="rd-k" x={OUT.x} y={22}>
-        any number of passes
-      </text>
-
       {/* The module */}
-      <Box x={16} y={36} w={200} h={248} />
-      <text className="rd-t rd-m" x={30} y={60}>
-        program.tsx
-      </text>
-      <text className="rd-s" x={30} y={77}>
-        one module
-      </text>
+      <Box x={0} y={0} w={MODULE.w} h={HEIGHT}>
+        <text className="rd-c" x={MODULE.inset + 2} y={MODULE.title / 2 + 5}>
+          program.tsx
+        </text>
+      </Box>
       {PARTS.map(({ label, note, tone }, i) => {
-        const y = 92 + i * 62;
+        const y = MODULE.title + i * (MODULE.part + MODULE.gap);
         return (
-          <g key={label}>
-            <Box x={28} y={y} w={176} h={52} tone={tone} />
-            <text className="rd-m" x={40} y={y + 21}>
+          <Box
+            key={label}
+            x={MODULE.inset}
+            y={y}
+            w={MODULE.w - 2 * MODULE.inset}
+            h={MODULE.part}
+            tone={tone}
+          >
+            <text className="rd-t rd-m" x={MODULE.inset + 14} y={y + 22}>
               {label}
             </text>
-            <text className="rd-s" x={40} y={y + 39}>
+            <text className="rd-s" x={MODULE.inset + 14} y={y + 39}>
               {note}
             </text>
-          </g>
+          </Box>
         );
       })}
 
-      {/* The compiler */}
-      <Arrow d={`M216 ${MID} H${COMPILE.x - 2}`} />
-      <Box x={COMPILE.x} y={COMPILE.y} w={COMPILE.w} h={COMPILE.h} />
+      {/* The compiler, along the arrow */}
       <text
-        className="rd-t rd-m"
-        x={COMPILE.x + COMPILE.w / 2}
-        y={MID + 4}
+        className="rd-c"
+        x={(from + SPLIT) / 2}
+        y={MID - 11}
         textAnchor="middle"
       >
         compile()
       </text>
+      <text
+        className="rd-s"
+        x={(from + SPLIT) / 2}
+        y={MID + 20}
+        textAnchor="middle"
+      >
+        when the app is built
+      </text>
 
-      {/* What it compiles to */}
+      {/* What it compiles to: the first branch carries the arrow from the module */}
       {OUTPUTS.map(({ name, note, tone, y }, i) => {
-        const from = MID + (i - 1.5) * 10;
-        const to = y + OUT.h / 2;
+        const mid = y + OUT.h / 2;
+        const branch = [
+          [SPLIT, mid],
+          [to, mid],
+        ] as const;
         return (
           <g key={name}>
             <Arrow
-              d={`M${COMPILE.x + COMPILE.w} ${from} C412 ${from} 412 ${to} ${OUT.x - 2} ${to}`}
-              tone={tone}
+              points={[
+                ...(i === 0 ? ([[from, MID]] as const) : []),
+                ...(i === 0 || i === last ? ([[SPLIT, MID]] as const) : []),
+                ...branch,
+              ]}
             />
-            <Box x={OUT.x} y={y} w={OUT.w} h={OUT.h} tone={tone} />
-            <text
-              className={tone === "cpu" ? "rd-t rd-m" : "rd-t"}
-              x={OUT.x + 14}
-              y={to + 4}
-            >
-              {name}
-            </text>
-            <text
-              className="rd-s"
-              x={OUT.x + OUT.w - 14}
-              y={to + 4}
-              textAnchor="end"
-            >
-              {note}
-            </text>
+            <Box x={OUT.x} y={y} w={OUT.w} h={OUT.h} tone={tone}>
+              <text
+                className={tone === "cpu" ? "rd-t rd-m" : "rd-t"}
+                x={OUT.x + 16}
+                y={mid + 4.5}
+              >
+                {name}
+              </text>
+              <text
+                className="rd-s"
+                x={OUT.x + OUT.w - 16}
+                y={mid + 4.5}
+                textAnchor="end"
+              >
+                {note}
+              </text>
+            </Box>
           </g>
         );
       })}
-      {[-9, 0, 9].map((dy) => (
+      {[-5, 0, 5].map((dy) => (
         <circle
           key={dy}
-          className="rd-dot rd-gpu"
+          className="rd-dot"
           cx={OUT.x + OUT.w / 2}
-          cy={(148 + OUT.h + 240) / 2 + dy}
-          r={2.5}
+          cy={(112 + OUT.h + 174) / 2 + dy}
+          r={1.5}
         />
       ))}
     </Figure>
