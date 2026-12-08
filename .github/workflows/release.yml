@@ -34,3 +34,7 @@ jobs:
       - run: yarn semantic-release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # npm sees the package as part of the Yarn workspace, and after
+          # `npm version` it reinstalls the workspace, which fails on Yarn's
+          # `workspace:` dependencies. Only the version field needs to change.
+          npm_config_workspaces_update: false
