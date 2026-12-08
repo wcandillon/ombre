@@ -15,7 +15,9 @@
 // is on an edge, and only there does it render the three other points.
 // Fewer than 1 pixel in 50 is on an edge, and the picture takes half the time.
 // Three pictures show what the two passes see, before the final result: all
-// four zoom in and out together, to compare the edges pixel by pixel.
+// four zoom in and out together. The two pictures of colors are magnified
+// smoothly, as an image viewer does it, to compare their edges; the two others
+// as squares, to see what the second pass does pixel by pixel.
 //
 // The MIT License
 // Copyright © 2013 Inigo Quilez
@@ -737,31 +739,17 @@ const everywhere = (camera: Camera, width: number, height: number) =>
 //
 // Not needed for the picture: cheap passes that show what the two passes
 // worked with, each in a picture of its own. All four pictures zoom in on the
-// middle together, until each pixel is a square, and back out.
+// middle together, and back out.
 
 /** How many times the pictures are magnified, at most, and how long a zoom in and out takes, in seconds. */
 const ZOOM = 4;
 const ZOOM_PERIOD = 8;
 
-/** The pixel a cell of a picture magnified `zoom` times shows. */
-const zoomed = (cell: Vec2, zoom: number, width: number, height: number) => {
-  "use gpu";
-  const middle = vec2(width, height) / 2;
-  return floor(middle + (cell - middle) / zoom);
-};
-
-/** A picture, magnified. */
-const magnify = (picture: Grid<Vec4>, zoom: number, width: number, height: number) =>
-  compute([width, height], (cell) => {
-    "use gpu";
-    return picture.at(zoomed(cell, zoom, width, height));
-  });
-
 /** The first pass's colors: one sample a pixel, its edges jagged. */
-const once = (samples: Grid<Sample>, zoom: number, width: number, height: number) =>
+const once = (samples: Grid<Sample>, width: number, height: number) =>
   compute([width, height], (cell) => {
     "use gpu";
-    return vec4(samples.at(zoomed(cell, zoom, width, height)).color, 1);
+    return vec4(samples.at(cell).color, 1);
   });
 
 /**
@@ -769,10 +757,10 @@ const once = (samples: Grid<Sample>, zoom: number, width: number, height: number
  * floor gray, darker the farther. Where two colors meet, the second pass sees
  * an edge.
  */
-const hits = (samples: Grid<Sample>, zoom: number, width: number, height: number) =>
+const hits = (samples: Grid<Sample>, width: number, height: number) =>
   compute([width, height], (cell) => {
     "use gpu";
-    const hit = samples.at(zoomed(cell, zoom, width, height)).hit;
+    const hit = samples.at(cell).hit;
     const m = materialOf(hit);
     let color = vec3(0);
     if (m > 1.5) {
@@ -784,15 +772,34 @@ const hits = (samples: Grid<Sample>, zoom: number, width: number, height: number
   });
 
 /** The pixels the second pass samples three more times, over the picture, dimmed. */
-const refined = (samples: Grid<Sample>, zoom: number, width: number, height: number) =>
+const refined = (samples: Grid<Sample>, width: number, height: number) =>
   compute([width, height], (cell) => {
     "use gpu";
-    const pixel = zoomed(cell, zoom, width, height);
-    let color = samples.at(pixel).color * 0.3;
-    if (onEdge(samples, pixel)) {
+    let color = samples.at(cell).color * 0.3;
+    if (onEdge(samples, cell)) {
       color = vec3(1, 0.85, 0.3);
     }
     return vec4(color, 1);
+  });
+
+/**
+ * A picture, magnified `zoom` times around its middle. From a pixel to the
+ * next, the color changes over `blend` of the way: all of it, 1, and the
+ * picture is smooth, the way an image viewer magnifies it; one cell of the
+ * screen, `1 / zoom`, and each pixel is a square, even when `zoom` is not a
+ * whole number.
+ */
+const magnify = (picture: Grid<Vec4>, zoom: number, blend: number, width: number, height: number) =>
+  compute([width, height], (cell) => {
+    "use gpu";
+    const middle = vec2(width, height) / 2;
+    // Where the center of the cell is in the picture, from the center of its first pixel.
+    const position = middle + (cell + 0.5 - middle) / zoom - 0.5;
+    const pixel = floor(position);
+    const f = clamp((position - pixel - 0.5) / blend + 0.5, 0, 1);
+    const above = mix(picture.at(pixel), picture.at(pixel + vec2(1, 0)), f.x);
+    const below = mix(picture.at(pixel + vec2(0, 1)), picture.at(pixel + vec2(1, 1)), f.x);
+    return mix(above, below, f.y);
   });
 
 // --- The CPU ------------------------------------------------------------------
@@ -821,10 +828,15 @@ export const render = ({ time, mouse, width, height, scale }: RenderContext) => 
   const wave = 0.5 - 0.5 * Math.cos((2 * Math.PI * time) / ZOOM_PERIOD);
   const rest = Math.min(Math.max(1.5 * wave - 0.25, 0), 1);
   const zoom = 1 + (ZOOM - 1) * rest * rest * (3 - 2 * rest);
+  // Colors are magnified smoothly: copied as squares, every edge would be a
+  // staircase again, antialiased or not, and the two could not be compared.
+  const smooth = 1;
+  // What each pixel hit, and whether it is on an edge, has nothing in between.
+  const squares = 1 / zoom;
   return {
-    "Pass 1: one sample a pixel, with jagged edges": once(samples, zoom, width, height),
-    "Pass 1: what each ray hit, and how far": hits(samples, zoom, width, height),
-    "Pass 2: the edges, sampled three more times": refined(samples, zoom, width, height),
-    "Final result": magnify(edges(samples, camera, width, height), zoom, width, height),
+    "Pass 1: one sample a pixel, with jagged edges": magnify(once(samples, width, height), zoom, smooth, width, height),
+    "Pass 1: what each ray hit, and how far": magnify(hits(samples, width, height), zoom, squares, width, height),
+    "Pass 2: the edges, sampled three more times": magnify(refined(samples, width, height), zoom, squares, width, height),
+    "Final result": magnify(edges(samples, camera, width, height), zoom, smooth, width, height),
   };
 };
