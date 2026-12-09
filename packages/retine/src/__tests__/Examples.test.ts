@@ -15,6 +15,7 @@ const EXAMPLES: [id: string, frames: number][] = [
   ["meadow", 1],
   ["bouquet", 1],
   ["focus", 1],
+  ["bloom", 1],
   ["paper-flowers", 1],
   ["pond", 120],
   // Forked from compute.toys.

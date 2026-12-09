@@ -61,7 +61,7 @@ An example writes out what it teaches, and imports what an earlier example taugh
 | --- | --- | --- |
 | `flowers.tsx` | Shapes, operators, frames, petals and rings | Every example but Hello World |
 | `cards.tsx` | The page of four cards | Flowers, Misprint, Echoes, Stickers, Wildflowers |
-| `drawings.tsx` | Hello World's shapes and shades, `Drawings`, and the tile test | Meadow, Bouquet, Focus |
+| `drawings.tsx` | Hello World's shapes and shades, `Drawings`, and the tile test | Meadow, Bouquet, Focus, Bloom |
 | `paper.tsx` | The 3D flowers, the light and the camera | Paper Flowers |
 
 A module can hold closures: the compiler only makes kinds of the ones a program can make.
