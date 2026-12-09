@@ -1,4 +1,5 @@
 import blackHole from "../examples/black-hole.tsx?raw";
+import bloom from "../examples/bloom.tsx?raw";
 import bouquet from "../examples/bouquet.tsx?raw";
 import cards from "../examples/cards.tsx?raw";
 import drawings from "../examples/drawings.tsx?raw";
@@ -138,6 +139,13 @@ export const examples: Example[] = [
     name: "Focus",
     title: "Focus: three passes, the lens is a closure, press to focus",
     source: focus,
+  },
+  {
+    id: "bloom",
+    name: "Bloom",
+    title:
+      "Bloom: petals on a spiral, each as blurred as its edge is wide, press to focus",
+    source: bloom,
   },
   {
     id: "paper-flowers",
