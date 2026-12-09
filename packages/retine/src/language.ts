@@ -64,13 +64,24 @@ const components = (parts: Part[], count: number): number[] => {
   );
 };
 
+// A scene makes its vectors on the CPU every frame, one or more per drawing:
+// one number per component, the usual way to make one, is the vector itself.
+const numbers = (parts: Part[], count: number): parts is number[] =>
+  parts.length === count && parts.every((part) => typeof part === "number");
+
 export const vec2 = (x: number, y?: number) => {
+  if (typeof x === "number" && typeof y === "number") {
+    return { x, y } as Vec2;
+  }
   const [a, b] = components(y === undefined ? [x] : [x, y], 2);
   return { x: a, y: b } as Vec2;
 };
 
 /** `vec3(1)`, `vec3(x, y, z)` or `vec3(xy, z)`. */
 export const vec3 = ((...parts: Part[]) => {
+  if (numbers(parts, 3)) {
+    return { x: parts[0], y: parts[1], z: parts[2] };
+  }
   const [x, y, z] = components(parts, 3);
   return { x, y, z };
 }) as unknown as {
@@ -80,6 +91,9 @@ export const vec3 = ((...parts: Part[]) => {
 
 /** `vec4(1)`, `vec4(x, y, z, w)`, `vec4(xyz, w)` or `vec4(xy, z, w)`. */
 export const vec4 = ((...parts: Part[]) => {
+  if (numbers(parts, 4)) {
+    return { x: parts[0], y: parts[1], z: parts[2], w: parts[3] };
+  }
   const [x, y, z, w] = components(parts, 4);
   return { x, y, z, w };
 }) as unknown as {

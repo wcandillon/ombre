@@ -1,4 +1,4 @@
-import { clamp, cross, dot, length, mix, mod, normalize, round, smoothstep, step, vec2, vec3 } from "..";
+import { clamp, cross, dot, length, mix, mod, normalize, round, smoothstep, step, vec2, vec3, vec4 } from "..";
 
 import { load } from "./setup/Programs";
 
@@ -72,6 +72,20 @@ test("? : computes one side, switch and do...while", async () => {
 test("some, every, findIndex and reduce", async () => {
   const { values } = await language.searches([1, 3, 5], [10, 20]);
   expect(values).toEqual([color(1, 1, 9, 30)]);
+});
+
+// On the CPU, a vector is plain data, whatever it is made from: one number
+// for every component, one number per component, or smaller vectors.
+test("vectors, made on the CPU", () => {
+  expect(vec2(1, 2)).toEqual({ x: 1, y: 2 });
+  expect(vec2(3)).toEqual({ x: 3, y: 3 });
+  expect(vec3(1, 2, 3)).toEqual({ x: 1, y: 2, z: 3 });
+  expect(vec3(4)).toEqual({ x: 4, y: 4, z: 4 });
+  expect(vec3(vec2(1, 2), 3)).toEqual({ x: 1, y: 2, z: 3 });
+  expect(vec4(1, 2, 3, 4)).toEqual({ x: 1, y: 2, z: 3, w: 4 });
+  expect(vec4(5)).toEqual({ x: 5, y: 5, z: 5, w: 5 });
+  expect(vec4(vec3(1, 2, 3), 4)).toEqual({ x: 1, y: 2, z: 3, w: 4 });
+  expect(vec4(vec2(1, 2), 3, 4)).toEqual({ x: 1, y: 2, z: 3, w: 4 });
 });
 
 // On the CPU, WGSL's functions compute what they do on the GPU, component by
