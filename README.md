@@ -3,7 +3,7 @@
 **ré·tine** /ʁe.tin/ *n. f.*
 
 A single TypeScript program whose execution crosses from the CPU to the GPU, and from one GPU pass to the next.
-This project was born from writing the ["WebGPU for Two Computers"](https://wcandillon.dev/article/webgpu-for-two-computers) essay.
+This project was born from writing the ["WebGPU for Two Computers"](https://wcandillon.dev/articles/webgpu-for-two-computers) essay.
 
 **[Documentation](https://wcandillon.github.io/retine/)** · **[Playground](https://wcandillon.github.io/retine/examples/hello-world)**
 
@@ -23,7 +23,7 @@ Here JSX is not markup: it is a deferred call.
 
 The program below draws a flower: `flower` is made on the CPU and called on the GPU, and the pass renders the element `<Drawings />` once per pixel.
 
-<img src="apps/docs/public/images/examples/hello.png" alt="A pink flower of eight petals, with a yellow heart, on paper" width="480" />
+<img src="https://github.com/user-attachments/assets/cd7b1ed7-6323-4169-8959-f9971d2d5ced" alt="A pink flower of eight petals, with a yellow heart, on paper" width="480" />
 
 In short (imports, types and the petal math left out):
 
@@ -86,8 +86,8 @@ Rétine's compiler reads your module with TypeScript's type checker and splits i
 In the [playground](https://wcandillon.github.io/retine/examples/hello-world) you can see various examples of programs and what they compile to.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="apps/docs/public/images/program-passes-dark.png" />
-  <img src="apps/docs/public/images/program-passes-light.png" alt="One module, program.tsx, holds code that runs on the CPU, functions marked use gpu that run on the GPU, and JSX elements that run in the next pass. The compiler turns it into program.js for the CPU and one WGSL module for each pass, as many as the program needs." width="760" />
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/user-attachments/assets/5de327e0-a0f9-4e05-b53c-604ae122885c" />
+  <img src="https://github.com/user-attachments/assets/46d7b03f-ae8b-4f1c-b45e-3d2f33e7219f" alt="One module, program.tsx, holds code that runs on the CPU, functions marked use gpu that run on the GPU, and JSX elements that run in the next pass. The compiler turns it into program.js for the CPU and one WGSL module for each pass, as many as the program needs." width="760" />
 </picture>
 
 On the CPU, a closure becomes the record of what it captured. Calling `flower` runs none of its body: it returns `{ $closure: 1, captures: { c, r, petals } }`.
