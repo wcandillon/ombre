@@ -1,19 +1,19 @@
-// Compiles the Rétine programs the site runs, ahead of time: the compiler needs
+// Compiles the Ombre programs the site runs, ahead of time: the compiler needs
 // TypeScript's type checker, so it runs here, in Node, and not in the page.
 // For each program of programs/, it writes in generated/:
 //   <id>.js     the CPU half, which a page imports and calls every frame;
 //   <id>.d.ts   what the page knows of it;
 //   <id>.json   what a playground shows of it: the program, the CPU half it
 //               compiles to, and the WGSL of each pass.
-// It imports the language as `@wcandillon/retine`, which next.config.mjs
+// It imports the language as `ombre`, which next.config.mjs
 // resolves to the package's sources. The modules a program imports from the
 // playground are pasted into it, as the playground does.
 
 import fs from "fs";
 import path from "path";
 
-import { compile } from "../../../packages/retine/src/compiler";
-import { inline } from "../../../packages/retine/src/inline";
+import { compile } from "../../../packages/ombre/src/compiler";
+import { inline } from "../../../packages/ombre/src/inline";
 
 const CONTEXT = `{
   time: number;
@@ -46,7 +46,7 @@ fs.mkdirSync(out, { recursive: true });
 for (const [id, types] of Object.entries(PROGRAMS)) {
   const file = path.join(programs, `${id}.tsx`);
   const { js, manifest } = compile(file, {
-    runtime: "@wcandillon/retine",
+    runtime: "ombre",
     source: inline(file),
   });
   fs.writeFileSync(path.join(out, `${id}.js`), js);

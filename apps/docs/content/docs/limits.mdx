@@ -3,7 +3,7 @@ title: Limits
 description: What the proof of concept does not do.
 ---
 
-Rétine supports what its examples and tests use, and little more.
+Ombre supports what its examples and tests use, and little more.
 
 ## The language
 
@@ -17,7 +17,7 @@ Rétine supports what its examples and tests use, and little more.
 - **Tuples:** `[number, number]`, `[Vec2, Vec2]`... become a WGSL `array<T, N>`, held in place. Their items have one type. They are read with `t[i]`, `const [a, b] = t`, `for...of`, `length` and the methods of arrays, and written with `t[i] = x`. `Tuple<T, N>` writes the type of one, up to 998 items: TypeScript counts to `N`.
 - **Objects:** an object literal is a struct, typed by TypeScript: `return { dist, flower }`. It lists every field, and holds no array. A tuple literal, `[a, b]`, needs a tuple type: `tuple(a, b)` does not.
 - **References:** an object passed to a function that changes it is passed as a pointer. A closure cannot change what it is passed, and what a pass captured cannot be changed.
-- **One module.** A program can import types, but not a GPU function from another module: the compiler reads all its GPU code in one file. The playground has a trick for it: its examples import from `./flowers`, `./cards`, `./drawings` or `./paper`, and those modules are pasted at the end of the program before it is compiled ([`inline.ts`](https://github.com/wcandillon/retine/blob/main/packages/retine/src/inline.ts)). It is not part of the package. A name declared at the top of both is refused, rather than merged, and the top level of the program cannot read a constant of a module: it is declared after it.
+- **One module.** A program can import types, but not a GPU function from another module: the compiler reads all its GPU code in one file. The playground has a trick for it: its examples import from `./flowers`, `./cards`, `./drawings` or `./paper`, and those modules are pasted at the end of the program before it is compiled ([`inline.ts`](https://github.com/wcandillon/ombre/blob/main/packages/ombre/src/inline.ts)). It is not part of the package. A name declared at the top of both is refused, rather than merged, and the top level of the program cannot read a constant of a module: it is declared after it.
 
 ## Lists have a capacity
 
@@ -42,12 +42,12 @@ The capacity is chosen when compiling, for every cell. A real version could coun
 
 ## Memory
 
-Rétine has no heap. Every array and every grid is a buffer of its own, and a closure holds what it captured in place.
+Ombre has no heap. Every array and every grid is a buffer of its own, and a closure holds what it captured in place.
 The generated WGSL reads well that way, and it has a cost.
 
 - **A pass binds 8 storage buffers at most.** One for what it computes, and one for each array and each grid it reads. A GPU allows 8 in a compute shader, unless the device is asked for more: that leaves 7 for arrays and grids. [`Values`](./manifest.mdx#what-a-pass-binds) is a uniform buffer, which is not one of them, unless it holds a tuple or a closure: then it takes one of the 7.
 - **An array that two passes capture is uploaded twice**, into two buffers.
-- **A closure is as large as all its kinds together.** A value of a function type has room for the captures of every kind, and fills its own: see [Function pointers](./closures.mdx#function-pointers). In [Garden](https://wcandillon.github.io/retine/examples/garden), a `Plant` has 4 kinds and takes 256 bytes, when its largest kind, a daisy, captures 80 and a leaf 32. Each plant of the garden pays for it, 272 bytes with its place, and a new kind makes them all larger.
+- **A closure is as large as all its kinds together.** A value of a function type has room for the captures of every kind, and fills its own: see [Function pointers](./closures.mdx#function-pointers). In [Garden](https://wcandillon.github.io/ombre/examples/garden), a `Plant` has 4 kinds and takes 256 bytes, when its largest kind, a daisy, captures 80 and a leaf 32. Each plant of the garden pays for it, 272 bytes with its place, and a new kind makes them all larger.
 - **Buffers are created as a program runs.** `Values`, and an array only its own pass reads, live in a buffer the pass keeps: it is written again each time the pass runs. A grid gets a buffer each time its pass runs. So does an array a later pass reads: a grid computed earlier still points into the one before. Those two go to a later pass once nothing refers to the grid any more. The garbage collector decides when, so a program that runs every frame creates buffers every frame.
 
 The compiler refuses a pass that binds more than 8. This one reads eight grids:

@@ -2,11 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { type Grid, presenter, retine } from "@/lib/gpu";
+import { type Grid, presenter, ombre } from "@/lib/gpu";
 import { basePath } from "@/lib/shared";
 
 /**
- * The flower of the home page, the lotus of the four of a Rétine program
+ * The flower of the home page, the lotus of the four of an Ombre program
  * (programs/hero.tsx), running on a canvas: its CPU half, compiled by
  * scripts/programs.ts, is called every
  * frame, and the colors its pass computed are drawn from the GPU buffer,
@@ -53,7 +53,7 @@ export function Flower({ className = "" }: { className?: string }) {
 
     (async () => {
       const [device, program] = await Promise.all([
-        retine(),
+        ombre(),
         import("@/generated/hero"),
       ]);
       if (!device || stopped) {

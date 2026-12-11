@@ -1,0 +1,102 @@
+{
+  "name": "ombre",
+  "version": "0.0.0-development",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wcandillon/ombre.git",
+    "directory": "packages/ombre"
+  },
+  "homepage": "https://wcandillon.github.io/ombre/",
+  "funding": {
+    "type": "github",
+    "url": "https://github.com/sponsors/wcandillon"
+  },
+  "main": "dist/index.js",
+  "module": "dist/index.mjs",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    },
+    "./jsx-runtime": {
+      "import": {
+        "types": "./dist/jsx-runtime.d.mts",
+        "default": "./dist/jsx-runtime.mjs"
+      },
+      "require": {
+        "types": "./dist/jsx-runtime.d.ts",
+        "default": "./dist/jsx-runtime.js"
+      }
+    },
+    "./compiler": {
+      "import": {
+        "types": "./dist/compiler.d.mts",
+        "default": "./dist/compiler.mjs"
+      },
+      "require": {
+        "types": "./dist/compiler.d.ts",
+        "default": "./dist/compiler.js"
+      }
+    },
+    "./unplugin": {
+      "import": {
+        "types": "./dist/unplugin.d.mts",
+        "default": "./dist/unplugin.mjs"
+      },
+      "require": {
+        "types": "./dist/unplugin.d.ts",
+        "default": "./dist/unplugin.js"
+      }
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsup",
+    "prepack": "sed 's#apps/docs/public/images/#https://raw.githubusercontent.com/wcandillon/ombre/main/apps/docs/public/images/#g' ../../README.md > README.md",
+    "dev": "tsup --watch",
+    "test": "node --experimental-vm-modules ../../node_modules/.bin/jest -i --forceExit",
+    "lint": "eslint . --ext .ts,.tsx --max-warnings 0 --cache --fix",
+    "lint:ci": "eslint . --ext .ts,.tsx --max-warnings 0 --cache",
+    "tsc": "tsc --noEmit",
+    "ci": "yarn lint && yarn tsc && yarn test"
+  },
+  "dependencies": {
+    "tsover-runtime": "^0.0.7",
+    "typescript": "npm:tsover@^5.9.11",
+    "unplugin": "^2.3.11"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.28.0",
+    "@babel/preset-env": "^7.28.0",
+    "@babel/preset-typescript": "^7.28.0",
+    "@types/jest": "^29.5.12",
+    "@types/node": "^22.13.9",
+    "@webgpu/types": "^0.1.55",
+    "babel-jest": "^29.7.0",
+    "eslint": "9.35.0",
+    "eslint-config-react-native-wcandillon": "4.0.1",
+    "eslint-import-resolver-typescript": "^3.6.3",
+    "eslint-plugin-prettier": "^5.2.1",
+    "jest": "^29.7.0",
+    "pixelmatch": "^7.1.0",
+    "prettier": "^3.0.3",
+    "sharp": "^0.34.3",
+    "tsup": "^8.3.5",
+    "webgpu": "0.6.2"
+  },
+  "description": "TypeScript closures and components across the CPU/GPU boundary"
+}

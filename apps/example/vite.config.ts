@@ -4,13 +4,13 @@ import path from "path";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 
-import { compile } from "../../packages/retine/src/compiler";
-import { inline, isProgram } from "../../packages/retine/src/inline";
-import type { Manifest } from "../../packages/retine/src/layout";
+import { compile } from "../../packages/ombre/src/compiler";
+import { inline, isProgram } from "../../packages/ombre/src/inline";
+import type { Manifest } from "../../packages/ombre/src/layout";
 
 import { RUNTIME, slug } from "./src/lib/links";
 
-const retine = path.resolve(__dirname, "../../packages/retine/src");
+const ombre = path.resolve(__dirname, "../../packages/ombre/src");
 const examples = path.resolve(__dirname, "src/examples");
 
 /** What the page needs of each pass: its WGSL, its size, what a cell holds. */
@@ -30,7 +30,7 @@ const kernelsOf = (manifest: Manifest) =>
  * the page.
  */
 const playground = (): Plugin => ({
-  name: "retine-playground",
+  name: "ombre-playground",
   configureServer(server) {
     server.middlewares.use("/compile", (req, res) => {
       let body = "";
@@ -41,7 +41,7 @@ const playground = (): Plugin => ({
         const file = path.join(examples, "playground.tsx");
         // The program is loaded from a blob, where a bare module name
         // resolves to nothing: it imports the language by its URL here.
-        const runtime = `http://${req.headers.host}/@fs${retine}/index.ts`;
+        const runtime = `http://${req.headers.host}/@fs${ombre}/index.ts`;
         res.setHeader("Content-Type", "application/json");
         try {
           // The program, and the modules it imports as they are being
@@ -76,14 +76,14 @@ const playground = (): Plugin => ({
 /**
  * The playground as a static site, where there is no server to compile. The
  * examples are compiled with the build, into `virtual:compiled`; the language
- * is a chunk of its own that they import, at `assets/retine.js`. Each example
+ * is a chunk of its own that they import, at `assets/ombre.js`. Each example
  * gets its page, `examples/<name>.html`, which GitHub Pages serves at
  * `examples/<name>`; the root of the site is left to the documentation.
  */
 const precompiled = (): Plugin => {
   let building = false;
   return {
-    name: "retine-precompiled",
+    name: "ombre-precompiled",
     configResolved(config) {
       building = config.command === "build";
     },
@@ -91,8 +91,8 @@ const precompiled = (): Plugin => {
       if (building) {
         this.emitFile({
           type: "chunk",
-          id: path.join(retine, "index.ts"),
-          fileName: "assets/retine.js",
+          id: path.join(ombre, "index.ts"),
+          fileName: "assets/ombre.js",
           preserveSignature: "strict",
         });
       }
@@ -162,14 +162,14 @@ export default defineConfig(({ command }) => ({
   plugins: [react(), playground(), precompiled()],
   resolve: {
     alias: {
-      "@wcandillon/retine/jsx-runtime": path.join(retine, "jsx-runtime.ts"),
-      "@wcandillon/retine": path.join(retine, "index.ts"),
+      "ombre/jsx-runtime": path.join(ombre, "jsx-runtime.ts"),
+      "ombre": path.join(ombre, "index.ts"),
     },
   },
   server: {
     // The language's sources are served from the package, outside this app.
     fs: { allow: [path.resolve(__dirname, "../..")] },
     // What the compiler is handed is not part of the app.
-    watch: { ignored: ["**/.retine/**"] },
+    watch: { ignored: ["**/.ombre/**"] },
   },
 }));

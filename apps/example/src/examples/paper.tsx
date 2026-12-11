@@ -22,7 +22,7 @@ import {
   type Vec2,
   type Vec3,
   type Vec4,
-} from "@wcandillon/retine";
+} from "ombre";
 
 import { fold, petal } from "./flowers";
 

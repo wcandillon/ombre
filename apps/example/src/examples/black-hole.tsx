@@ -7,7 +7,7 @@
 // and drag to turn the camera.
 //
 // The original bins its particles with atomics: each one adds its id to the
-// cells of the screen its disc covers. A Rétine pass only writes its own cell,
+// cells of the screen its disc covers. An Ombre pass only writes its own cell,
 // so the binning is turned around: each tile of the screen looks at every
 // particle and keeps those whose disc reaches it. Four passes a frame:
 //
@@ -46,7 +46,7 @@ import {
   type Vec2,
   type Vec3,
   type Vec4,
-} from "@wcandillon/retine";
+} from "ombre";
 
 // --- Parameters (edit me): the sliders of the original ------------------------
 

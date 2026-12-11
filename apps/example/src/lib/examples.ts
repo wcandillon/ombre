@@ -36,7 +36,7 @@ export interface Example {
 }
 
 /**
- * The modules examples import, by the name they import them with. Rétine has
+ * The modules examples import, by the name they import them with. Ombre has
  * no imports yet: the compiler is handed the modules pasted into the program.
  */
 export const modules: Record<string, string> = {

@@ -1,7 +1,7 @@
 // What the page does with a program: have it compiled, load its CPU half, and
 // call its `render` every frame.
 
-import type { RenderContext } from "@wcandillon/retine";
+import type { RenderContext } from "ombre";
 import precompiled from "virtual:compiled";
 
 import { examples, modules as originals } from "./examples";
@@ -96,7 +96,7 @@ const precompiledFor = (
   }
   // The language is a chunk of the site, imported by its URL.
   const runtime = new URL(
-    `${import.meta.env.BASE_URL}assets/retine.js`,
+    `${import.meta.env.BASE_URL}assets/ombre.js`,
     location.href,
   ).href;
   return {

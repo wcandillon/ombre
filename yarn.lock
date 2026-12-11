@@ -5194,33 +5194,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@wcandillon/retine@workspace:*, @wcandillon/retine@workspace:^, @wcandillon/retine@workspace:packages/retine":
-  version: 0.0.0-use.local
-  resolution: "@wcandillon/retine@workspace:packages/retine"
-  dependencies:
-    "@babel/core": "npm:^7.28.0"
-    "@babel/preset-env": "npm:^7.28.0"
-    "@babel/preset-typescript": "npm:^7.28.0"
-    "@types/jest": "npm:^29.5.12"
-    "@types/node": "npm:^22.13.9"
-    "@webgpu/types": "npm:^0.1.55"
-    babel-jest: "npm:^29.7.0"
-    eslint: "npm:9.35.0"
-    eslint-config-react-native-wcandillon: "npm:4.0.1"
-    eslint-import-resolver-typescript: "npm:^3.6.3"
-    eslint-plugin-prettier: "npm:^5.2.1"
-    jest: "npm:^29.7.0"
-    pixelmatch: "npm:^7.1.0"
-    prettier: "npm:^3.0.3"
-    sharp: "npm:^0.34.3"
-    tsover-runtime: "npm:^0.0.7"
-    tsup: "npm:^8.3.5"
-    typescript: "npm:tsover@^5.9.11"
-    unplugin: "npm:^2.3.11"
-    webgpu: "npm:0.6.2"
-  languageName: unknown
-  linkType: soft
-
 "@webgpu/types@npm:^0.1.55":
   version: 0.1.74
   resolution: "@webgpu/types@npm:0.1.74"
@@ -6856,7 +6829,6 @@ __metadata:
     "@types/node": "npm:^22.13.9"
     "@types/react": "npm:^19.3.0"
     "@types/react-dom": "npm:^19.3.0"
-    "@wcandillon/retine": "workspace:^"
     "@webgpu/types": "npm:^0.1.55"
     eslint: "npm:9.35.0"
     eslint-config-react-native-wcandillon: "npm:4.0.1"
@@ -6866,6 +6838,7 @@ __metadata:
     jiti: "npm:^2.7.0"
     lucide-react: "npm:^1.82.0"
     next: "npm:16.4.6"
+    ombre: "workspace:^"
     postcss: "npm:^8.5.33"
     react: "npm:^19.3.1"
     react-dom: "npm:^19.3.1"
@@ -8015,12 +7988,12 @@ __metadata:
     "@uiw/codemirror-theme-github": "npm:^4.25.4"
     "@uiw/react-codemirror": "npm:^4.23.6"
     "@vitejs/plugin-react": "npm:^4.3.4"
-    "@wcandillon/retine": "workspace:*"
     "@webgpu/types": "npm:^0.1.55"
     eslint: "npm:9.35.0"
     eslint-config-react-native-wcandillon: "npm:4.0.1"
     eslint-import-resolver-typescript: "npm:^3.6.3"
     eslint-plugin-prettier: "npm:^5.2.1"
+    ombre: "workspace:*"
     prettier: "npm:^3.0.3"
     react: "npm:^19.0.0"
     react-dom: "npm:^19.0.0"
@@ -12539,6 +12512,42 @@ __metadata:
   languageName: node
   linkType: hard
 
+"ombre-monorepo@workspace:.":
+  version: 0.0.0-use.local
+  resolution: "ombre-monorepo@workspace:."
+  dependencies:
+    semantic-release: "npm:^25"
+    typescript: "npm:tsover@^5.9.11"
+  languageName: unknown
+  linkType: soft
+
+"ombre@workspace:*, ombre@workspace:^, ombre@workspace:packages/ombre":
+  version: 0.0.0-use.local
+  resolution: "ombre@workspace:packages/ombre"
+  dependencies:
+    "@babel/core": "npm:^7.28.0"
+    "@babel/preset-env": "npm:^7.28.0"
+    "@babel/preset-typescript": "npm:^7.28.0"
+    "@types/jest": "npm:^29.5.12"
+    "@types/node": "npm:^22.13.9"
+    "@webgpu/types": "npm:^0.1.55"
+    babel-jest: "npm:^29.7.0"
+    eslint: "npm:9.35.0"
+    eslint-config-react-native-wcandillon: "npm:4.0.1"
+    eslint-import-resolver-typescript: "npm:^3.6.3"
+    eslint-plugin-prettier: "npm:^5.2.1"
+    jest: "npm:^29.7.0"
+    pixelmatch: "npm:^7.1.0"
+    prettier: "npm:^3.0.3"
+    sharp: "npm:^0.34.3"
+    tsover-runtime: "npm:^0.0.7"
+    tsup: "npm:^8.3.5"
+    typescript: "npm:tsover@^5.9.11"
+    unplugin: "npm:^2.3.11"
+    webgpu: "npm:0.6.2"
+  languageName: unknown
+  linkType: soft
+
 "on-headers@npm:~1.1.0":
   version: 1.1.0
   resolution: "on-headers@npm:1.1.0"
@@ -13838,15 +13847,6 @@ __metadata:
   checksum: 10c0/6bb6f1d8a1789f7a5b4e35d950e76bc0ba632ff7d51fe86b6f34fb5f41e1ce0f7b884ec166828cfc0728ddffeaee49527711d752d12398297f90c51acd22195e
   languageName: node
   linkType: hard
-
-"retine-monorepo@workspace:.":
-  version: 0.0.0-use.local
-  resolution: "retine-monorepo@workspace:."
-  dependencies:
-    semantic-release: "npm:^25"
-    typescript: "npm:tsover@^5.9.11"
-  languageName: unknown
-  linkType: soft
 
 "reusify@npm:^1.0.4":
   version: 1.1.0

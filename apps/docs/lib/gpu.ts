@@ -1,4 +1,4 @@
-// What the pages that run a Rétine program share: the device it runs on, and
+// What the pages that run an Ombre program share: the device it runs on, and
 // how a pass of colors is drawn on a canvas.
 
 /** What `render` returns: a pass, which knows the buffer it computed into. */
@@ -11,11 +11,11 @@ export interface Grid {
 let configured: Promise<GPUDevice | null> | null = null;
 
 /**
- * The site's one device, which Rétine runs every program on, or null without
+ * The site's one device, which Ombre runs every program on, or null without
  * WebGPU. Its configuration is global: a canvas with a device of its own
  * would have programs compute into buffers of another device.
  */
-export const retine = () => {
+export const ombre = () => {
   configured ??= (async () => {
     if (!("gpu" in navigator)) {
       return null;
@@ -23,7 +23,7 @@ export const retine = () => {
     const adapter = await navigator.gpu.requestAdapter();
     const [device, { configure }] = await Promise.all([
       adapter?.requestDevice(),
-      import("@wcandillon/retine"),
+      import("ombre"),
     ]);
     if (!device) {
       return null;

@@ -1,19 +1,19 @@
-# Rétine
+# Ombre
 
-**ré·tine** /ʁe.tin/ *n. f.*
+**ombre** /ɔ̃bʁ/ *n. f.*
 
 A single TypeScript program whose execution crosses from the CPU to the GPU, and from one GPU pass to the next.
 This project was born from writing the ["WebGPU for Two Computers"](https://wcandillon.dev/articles/webgpu-for-two-computers) essay.
 
-**[Documentation](https://wcandillon.github.io/retine/)** · **[Playground](https://wcandillon.github.io/retine/examples/hello-world)**
+**[Documentation](https://wcandillon.github.io/ombre/)** · **[Playground](https://wcandillon.github.io/ombre/examples/hello-world)**
 
 ```sh
-npm install @wcandillon/retine
+npm install ombre
 ```
 
 ## Two questions, one syntax each
 
-A Rétine program crosses two boundaries: the one between the CPU and the GPU, and the one between a GPU pass and the next.
+An Ombre program crosses two boundaries: the one between the CPU and the GPU, and the one between a GPU pass and the next.
 To compile it, the compiler needs two answers about every function, and it needs them before the program runs:
 
 - **Where does it run?** A function marked with the `"use gpu"` directive runs on the GPU. The rest runs on the CPU.
@@ -77,13 +77,13 @@ compute([256, 256], (p) => {
 ```
 
 Read it as one function, partially applied at each boundary: `flower(props)(p)` across the CPU and the GPU, and `Drawings(props)(p)` across passes.
-The [Hello World](https://wcandillon.github.io/retine/examples/hello-world) example in the playground shows the generated WGSL and JavaScript next to the program.
-From there, the [examples](https://wcandillon.github.io/retine/examples/flowers) build on each other with more flowers: shading, tiling, and state that stays on the GPU.
+The [Hello World](https://wcandillon.github.io/ombre/examples/hello-world) example in the playground shows the generated WGSL and JavaScript next to the program.
+From there, the [examples](https://wcandillon.github.io/ombre/examples/flowers) build on each other with more flowers: shading, tiling, and state that stays on the GPU.
 
 ## How it works
 
-Rétine's compiler reads your module with TypeScript's type checker and splits it in two: JavaScript for the CPU, and one WGSL module per pass for the GPU.
-In the [playground](https://wcandillon.github.io/retine/examples/hello-world) you can see various examples of programs and what they compile to.
+Ombre's compiler reads your module with TypeScript's type checker and splits it in two: JavaScript for the CPU, and one WGSL module per pass for the GPU.
+In the [playground](https://wcandillon.github.io/ombre/examples/hello-world) you can see various examples of programs and what they compile to.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://github.com/user-attachments/assets/5de327e0-a0f9-4e05-b53c-604ae122885c" />
@@ -96,11 +96,11 @@ When a pass runs, that record is written into a buffer. On the GPU, `shape(p)` s
 `useCompute()` is how a GPU function asks which invocation it is, with WebGPU's names: `globalInvocationId` is the cell it computes (whole numbers from 0, so `globalInvocationId + 0.5` is the center of the cell), and `gridSize` the size of the grid.
 It is not a React hook and keeps no state: the compiler replaces it with a value that each pass makes once per cell and hands to every GPU function it calls.
 It reads the pass that renders the component, not the one that made the element: in the tiled program, `<Drawings />` is made per tile and rendered per pixel, so its `globalInvocationId` is a pixel.
-That is why the pixel is not a prop. See [Components](https://wcandillon.github.io/retine/docs/components#what-usecompute-reads).
+That is why the pixel is not a prop. See [Components](https://wcandillon.github.io/ombre/docs/components#what-usecompute-reads).
 
-Rétine's shaders are compiled ahead of time, so they cannot be recompiled at runtime. If you need runtime compilation, [let us know](https://github.com/wcandillon/retine/issues).
+Ombre's shaders are compiled ahead of time, so they cannot be recompiled at runtime. If you need runtime compilation, [let us know](https://github.com/wcandillon/ombre/issues).
 
-TypeScript types are mapped to their WGSL equivalents: see [Types](https://wcandillon.github.io/retine/docs/types).
+TypeScript types are mapped to their WGSL equivalents: see [Types](https://wcandillon.github.io/ombre/docs/types).
 
 ## In your app
 
@@ -109,20 +109,20 @@ The bundler plugin compiles programs when your app is built, with Vite, Rollup, 
 ```ts
 // vite.config.ts
 import { defineConfig } from "vite";
-import { vite as retine } from "@wcandillon/retine/unplugin";
+import { vite as ombre } from "ombre/unplugin";
 
-export default defineConfig({ plugins: [retine()] });
+export default defineConfig({ plugins: [ombre()] });
 ```
 
 A program is one file, and the plugin compiles a file when:
 
 - it is named `*.gpu.ts` or `*.gpu.tsx`, or
-- it imports from `@wcandillon/retine` and has a `"use gpu"` directive. The import is required because TypeGPU uses the same directive.
+- it imports from `ombre` and has a `"use gpu"` directive. The import is required because TypeGPU uses the same directive.
 
 Everything a program's passes run (its components and closures) is declared in that file. Other modules import what it exports and stay untouched.
 
 For `p - c` to type-check in your editor, use [tsover](https://tsover.swmansion.com/) (TypeScript with operator overloading) as your TypeScript (`"typescript": "npm:tsover@^5.9.11"`).
-If the rest of your app uses React's JSX, start a program with `/** @jsxImportSource @wcandillon/retine */`.
+If the rest of your app uses React's JSX, start a program with `/** @jsxImportSource ombre */`.
 
-See [Hello World](https://wcandillon.github.io/retine/docs/hello-world) for giving the runtime its device, and a first program.
+See [Hello World](https://wcandillon.github.io/ombre/docs/hello-world) for giving the runtime its device, and a first program.
 

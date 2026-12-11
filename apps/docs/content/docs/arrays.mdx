@@ -1,6 +1,6 @@
 ---
 title: Arrays
-description: A shader cannot allocate. How map, filter and reduce work in Rétine, with sizes known when compiling.
+description: A shader cannot allocate. How map, filter and reduce work in Ombre, with sizes known when compiling.
 ---
 
 In JavaScript, `map` and `filter` make a new array.
@@ -9,7 +9,7 @@ How long it is, is only known when the code runs, and the engine allocates it on
 A shader has no heap.
 Every value it holds has a size known when compiling: there is no `new`, no `push`, and no array that grows.
 
-So in Rétine, every operation on an array keeps a size known when compiling.
+So in Ombre, every operation on an array keeps a size known when compiling.
 That size comes from the types of your program.
 
 ## Three kinds of arrays
@@ -72,9 +72,9 @@ return _mapped1[u32(_cell.x)];
 ```
 
 TypeScript's standard library types `map` as returning an array, even on a tuple: `hearts.map(...)` would be a `Vec2[]`, of unknown length.
-Rétine declares a better type for it: on a tuple, `map` returns a tuple of the same length.
+Ombre declares a better type for it: on a tuple, `map` returns a tuple of the same length.
 This changes types only, and only for tuples. JavaScript's `map` already returns as many items as it is given, and an array still maps to an array.
-The declaration is global, so it also applies to the CPU code of an app that imports `@wcandillon/retine`.
+The declaration is global, so it also applies to the CPU code of an app that imports `ombre`.
 
 ### filter
 
@@ -132,10 +132,10 @@ A view is small and has a fixed size, so it can be a prop of an element and trav
 ### Choosing the capacity
 
 Past its capacity, a view drops the rest: a tile that 17 drawings touch would miss one.
-Give the result a `List` type to choose how many it holds, as [Meadow](https://wcandillon.github.io/retine/examples/meadow) does:
+Give the result a `List` type to choose how many it holds, as [Meadow](https://wcandillon.github.io/ombre/examples/meadow) does:
 
 ```tsx
-import { type List } from "@wcandillon/retine";
+import { type List } from "ombre";
 
 const tiled: List<Drawing, 32> = drawings.filter(({ shape }) => touches(shape, tile));
 ```

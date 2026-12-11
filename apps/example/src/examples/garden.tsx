@@ -20,7 +20,7 @@ import {
   type Vec2,
   type Vec3,
   type Vec4,
-} from "@wcandillon/retine";
+} from "ombre";
 
 import { capsule, circle, fill, fold, lens, place, ring, scallop, star, type Petal } from "./flowers";
 

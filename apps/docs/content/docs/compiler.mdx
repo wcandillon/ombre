@@ -4,13 +4,13 @@ description: How programs are compiled when your app is built, and what the comp
 ---
 
 The compiler reads a module with TypeScript's type checker and splits it in two: JavaScript for the CPU, and one WGSL module per pass for the GPU.
-In the [playground](https://wcandillon.github.io/retine/examples/hello-world), each example shows both halves next to its program.
+In the [playground](https://wcandillon.github.io/ombre/examples/hello-world), each example shows both halves next to its program.
 
 <ProgramPasses />
 
 It runs ahead of time, in Node, when your app is built.
 What it outputs is static, and needs neither Node nor TypeScript: nothing is compiled while the app runs.
-So a shader cannot be recompiled at runtime. If you need that, [let us know](https://github.com/wcandillon/retine/issues).
+So a shader cannot be recompiled at runtime. If you need that, [let us know](https://github.com/wcandillon/ombre/issues).
 
 ## The bundler plugin
 
@@ -19,12 +19,12 @@ The plugin calls the compiler when the bundler loads a program:
 ```ts
 // vite.config.ts
 import { defineConfig } from "vite";
-import { vite as retine } from "@wcandillon/retine/unplugin";
+import { vite as ombre } from "ombre/unplugin";
 
-export default defineConfig({ plugins: [retine()] });
+export default defineConfig({ plugins: [ombre()] });
 ```
 
-`@wcandillon/retine/unplugin` has one export per bundler: `vite`, `rollup`, `rolldown`, `esbuild`, `webpack`, `rspack` and `farm`.
+`ombre/unplugin` has one export per bundler: `vite`, `rollup`, `rolldown`, `esbuild`, `webpack`, `rspack` and `farm`.
 The plugin runs before the others, which would strip the types the compiler reads.
 
 ### Which files are compiled
@@ -32,13 +32,13 @@ The plugin runs before the others, which would strip the types the compiler read
 A program is one file. The plugin compiles a file when:
 
 - it is named `*.gpu.ts` or `*.gpu.tsx`, or
-- it imports from `@wcandillon/retine` and has a `"use gpu"` directive. The import is required: TypeGPU uses the same directive.
+- it imports from `ombre` and has a `"use gpu"` directive. The import is required: TypeGPU uses the same directive.
 
 The components and closures a program's passes run are declared in that file. Other modules import what it exports, and the plugin leaves them as they are.
 Files in `node_modules` are never compiled. `include` and `exclude` take regular expressions to narrow the search further:
 
 ```ts
-retine({ exclude: /\.test\.tsx?$/ });
+ombre({ exclude: /\.test\.tsx?$/ });
 ```
 
 A program can take its types from other modules.
@@ -118,7 +118,7 @@ With the plugin, the bundler reports them as it reports any error of the build.
 The plugin calls the compiler. It can also be called directly, in Node:
 
 ```ts
-import { compile } from "@wcandillon/retine/compiler";
+import { compile } from "ombre/compiler";
 
 const { js, manifest } = compile("/path/to/scene.tsx");
 ```

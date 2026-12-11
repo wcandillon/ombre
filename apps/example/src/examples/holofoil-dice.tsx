@@ -28,7 +28,7 @@ import {
   type RenderContext,
   type Vec2,
   type Vec3,
-} from "@wcandillon/retine";
+} from "ombre";
 
 /** `v` turned by `a`, as WGSL's `v * mat2x2f(c, s, -s, c)`. */
 const rot = (v: Vec2, a: number) => {
@@ -67,7 +67,7 @@ const hash2 = (p: Vec3) => {
   return f32(pcg(cellHash(p)) >> 8) / 16777216;
 };
 
-/** WGSL's `tanh`, which Rétine does not have. */
+/** WGSL's `tanh`, which Ombre does not have. */
 const tanh = (x: Vec3) => {
   "use gpu";
   return 1 - 2 / (exp(2 * x) + 1);

@@ -22,7 +22,7 @@ import {
   type Tuple,
   type Vec2,
   type Vec4,
-} from "@wcandillon/retine";
+} from "ombre";
 
 import { cardAt, cardSide, onCard } from "./cards";
 import { blob, fill, place, TAU, type Blob } from "./flowers";

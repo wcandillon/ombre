@@ -25,7 +25,7 @@ const config = {
     root: new URL("../..", import.meta.url).pathname,
     // The programs in generated/ import the language from its sources.
     resolveAlias: {
-      retine: "../../packages/retine/src/index.ts",
+      ombre: "../../packages/ombre/src/index.ts",
     },
   },
 };

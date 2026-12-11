@@ -30,14 +30,14 @@ jobs:
           node-version: 22
       - run: corepack enable
       - run: yarn install --immutable
-      - run: yarn workspace @wcandillon/retine test
+      - run: yarn workspace ombre test
       - name: The pictures that differ
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: snapshots
           path: |
-            packages/retine/**/*.test.png
-            packages/retine/**/*.diff.png
-            packages/retine/.retine/
+            packages/ombre/**/*.test.png
+            packages/ombre/**/*.diff.png
+            packages/ombre/.ombre/
           include-hidden-files: true
