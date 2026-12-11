@@ -10,7 +10,7 @@ export default function HomePage() {
   return (
     <main className="relative flex min-h-[calc(100svh-3.5rem)] flex-1 flex-col overflow-hidden">
       {/*
-        A flower, a Rétine program, cut in half by the edge of the page: the
+        A flower, an Ombre program, cut in half by the edge of the page: the
         right edge on a wide screen, the bottom one on a narrow one. On a wide
         screen its size follows the width of the page, so the wider the page,
         the more the top and bottom of the flower are cut too.

@@ -6,7 +6,7 @@ import hello from "@/generated/hello.json";
 import { basePath } from "@/lib/shared";
 
 /**
- * A Rétine program as a figure: the program on the left, what it draws at
+ * An Ombre program as a figure: the program on the left, what it draws at
  * the top right, and what it compiles to at the bottom right: the CPU half,
  * in JavaScript, and the WGSL of each pass. The program is one of
  * programs/, compiled ahead of time by scripts/programs.ts; the page runs its

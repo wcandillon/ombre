@@ -31,7 +31,7 @@ import {
   type RenderContext,
   type Vec2,
   type Vec4,
-} from "@wcandillon/retine";
+} from "ombre";
 
 import { disc, radial, solid, TILE, touches, type Drawing, type Shape } from "./drawings";
 import { fold, lens } from "./flowers";

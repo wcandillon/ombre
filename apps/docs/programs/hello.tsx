@@ -1,4 +1,4 @@
-/** @jsxImportSource @wcandillon/retine */
+/** @jsxImportSource ombre */
 import {
   atan2,
   color,
@@ -14,7 +14,7 @@ import {
   vec2,
   type Vec2,
   type Vec4,
-} from "@wcandillon/retine";
+} from "ombre";
 
 // A shape is a function of a position that returns a distance: negative inside.
 // A shade is a function of a position that returns a color.

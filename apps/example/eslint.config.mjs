@@ -3,7 +3,7 @@ import wcandillon from "eslint-config-react-native-wcandillon";
 export default [
   {
     // The examples are programs in the language, not React components.
-    ignores: ["node_modules/**", "dist/**", ".vite/**", ".retine/**", "*.config.js", "*.config.ts", "src/examples/*.tsx"],
+    ignores: ["node_modules/**", "dist/**", ".vite/**", ".ombre/**", "*.config.js", "*.config.ts", "src/examples/*.tsx"],
   },
   ...wcandillon,
   {

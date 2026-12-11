@@ -3,7 +3,7 @@ import { codeFolding, foldEffect } from "@codemirror/language";
 import type { EditorView } from "@codemirror/view";
 import { githubLightInit } from "@uiw/codemirror-theme-github";
 import CodeMirror from "@uiw/react-codemirror";
-import type { Mouse } from "@wcandillon/retine";
+import type { Mouse } from "ombre";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 
 import {
@@ -221,8 +221,8 @@ export const App = () => {
     <div className="app">
       <aside>
         <div className="brand">
-          <strong>Rétine</strong>
-          <a href="https://github.com/wcandillon/retine">GitHub</a>
+          <strong>Ombre</strong>
+          <a href="https://github.com/wcandillon/ombre">GitHub</a>
         </div>
         <h2>Examples</h2>
         <nav className="examples">

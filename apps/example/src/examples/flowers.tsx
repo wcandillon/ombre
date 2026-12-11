@@ -17,11 +17,11 @@ import {
   vec2,
   type Vec2,
   type Vec3,
-} from "@wcandillon/retine";
+} from "ombre";
 
 // What the flower examples share: distances to a few shapes, the operators
 // that combine them, the frames flowers are drawn in, and the rings a flower
-// is made of. Every flower is made of these. Rétine has no imports yet: the
+// is made of. Every flower is made of these. Ombre has no imports yet: the
 // playground pastes this module into a program that imports it, and the
 // compiler keeps what the program uses.
 

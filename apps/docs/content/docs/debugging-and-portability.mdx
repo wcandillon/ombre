@@ -5,7 +5,7 @@ description: "One module holds the whole program, so the whole program can be re
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-A Rétine program is one module.
+An Ombre program is one module.
 It holds the CPU code, the GPU code, and every pass between them, and the compiler reads all of it before anything runs.
 Nothing is assembled from strings at run time, and no shader is loaded from elsewhere.
 
@@ -47,7 +47,7 @@ When the GPU refuses a pass, the error names the pass and prints its WGSL with l
 Nothing is hidden in the runtime: the two halves are the program.
 
 - The [playground](./hello-world.mdx#try-it-in-the-playground) shows the WGSL of each pass and the JavaScript left on the CPU, next to the picture.
-- The tests write both halves of every program they compile to `packages/retine/.retine/`: for [Meadow](https://wcandillon.github.io/retine/examples/meadow), `meadow.mjs`, `meadow.pass0.wgsl` and `meadow.pass1.wgsl`.
+- The tests write both halves of every program they compile to `packages/ombre/.ombre/`: for [Meadow](https://wcandillon.github.io/ombre/examples/meadow), `meadow.mjs`, `meadow.pass0.wgsl` and `meadow.pass1.wgsl`.
 
 ### Captures are plain data
 
@@ -66,7 +66,7 @@ A scene is an array of such records. It can be logged, compared, or saved as JSO
 - Awaiting a grid reads it back on the CPU. `values` holds each cell, decoded by its layout; `data` holds the raw floats when a cell is an `f32`, a `vec2f` or a `vec4f`.
 
 ```ts
-import { trace } from "@wcandillon/retine";
+import { trace } from "ombre";
 
 trace.passes = [];
 const image = await render(time);
@@ -82,7 +82,7 @@ The tests run in Node, through Dawn (the [`webgpu`](https://www.npmjs.com/packag
 They compare each picture to a PNG baseline, and leave a `.diff.png` when one differs.
 `DAWN_DUMP=1` prints every shader as the driver gets it, in MSL on a Mac.
 
-See [CONTRIBUTING.md](https://github.com/wcandillon/retine/blob/main/CONTRIBUTING.md#the-tests).
+See [CONTRIBUTING.md](https://github.com/wcandillon/ombre/blob/main/CONTRIBUTING.md#the-tests).
 
 ## Debugging: opportunities
 

@@ -7,7 +7,7 @@
 // The compiler keeps what a program uses: a closure that no code of the
 // program makes is not a kind of its type.
 
-import { length, mix, saturate, useCompute, type Vec2, type Vec4 } from "@wcandillon/retine";
+import { length, mix, saturate, useCompute, type Vec2, type Vec4 } from "ombre";
 
 // --- Drawings -----------------------------------------------------------------
 

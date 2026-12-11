@@ -10,7 +10,7 @@ import {
 } from "react";
 
 import type { PlaygroundProgram } from "@/components/playground";
-import { type Grid, presenter, retine } from "@/lib/gpu";
+import { type Grid, presenter, ombre } from "@/lib/gpu";
 
 /** What the page passes `render` every frame: a program may ignore it. */
 interface RenderContext {
@@ -56,7 +56,7 @@ const useProgram = (
 
     (async () => {
       const [device, { render }] = await Promise.all([
-        retine(),
+        ombre(),
         LOAD[program](),
       ]);
       if (!device || stopped) {

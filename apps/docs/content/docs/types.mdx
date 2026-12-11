@@ -4,7 +4,7 @@ description: How TypeScript types map to the GPU
 ---
 
 A value that crosses from the CPU to the GPU is written into a buffer, so it needs a layout: where each field sits.
-In Rétine, you never write one. The types of your program are the layouts.
+In Ombre, you never write one. The types of your program are the layouts.
 
 ## TypeScript, with operators
 
@@ -45,7 +45,7 @@ struct Bloom {
 
 ### Making one
 
-In Rétine, a bloom is the object you write.
+In Ombre, a bloom is the object you write.
 A pass that uses it captures it, and the runtime writes it into a buffer when the pass runs:
 
 ```tsx
@@ -87,7 +87,7 @@ const bindGroup = device.createBindGroup({
 
 The struct and the bytes have to agree, byte for byte, and nothing checks that they do.
 
-In Rétine, both come from the type.
+In Ombre, both come from the type.
 The compiler asks TypeScript's type checker for the type of everything that crosses.
 From each type it derives two things: a WGSL type for the GPU half, and a layout for the CPU half, which the runtime follows to write the value.
 Both come from one walk over one type, so they cannot disagree.
@@ -133,14 +133,14 @@ scene.tsx:12:5 the type string has no place on the GPU
 ```
 
 The rest of this page takes each row in turn.
-One of them TypeScript writes poorly, the tuple: Rétine adds [a type and a function](#writing-tuples) for it.
+One of them TypeScript writes poorly, the tuple: Ombre adds [a type and a function](#writing-tuples) for it.
 
 ## Numbers
 
 A `number` is an `f32`. Name an integer type to get an integer:
 
 ```tsx
-import { u32, f32 } from "@wcandillon/retine";
+import { u32, f32 } from "ombre";
 
 const hash = (x: u32): u32 => {
   "use gpu";
@@ -180,7 +180,7 @@ A color is a `Vec4`: red, green, blue and alpha, from 0 to 1.
 `color` makes one on the CPU, from a name or from hex:
 
 ```tsx
-import { color } from "@wcandillon/retine";
+import { color } from "ombre";
 
 color("cyan"); // vec4(0, 1, 1, 1)
 color("#ff3399"); // or #rgb, #rgba, #rrggbbaa
@@ -323,13 +323,13 @@ On the CPU, a tuple is an array of that length.
 ### Writing tuples
 
 TypeScript checks tuples well: two items are refused where three are expected.
-It writes them poorly, in three ways, and Rétine has an answer for each.
+It writes them poorly, in three ways, and Ombre has an answer for each.
 
 **The type lists its items.** Five colors are a `[Vec4, Vec4, Vec4, Vec4, Vec4]`.
 `Tuple<T, N>` is the same type, written with its length:
 
 ```tsx
-import { type Tuple } from "@wcandillon/retine";
+import { type Tuple } from "ombre";
 
 const rings = ({ c, r, stops }: { c: Vec2; r: number; stops: Tuple<Vec4, 5> }): Shade => (p) => {
   "use gpu";
@@ -349,7 +349,7 @@ struct Shade_1 {
 `tuple(a, b)` is a tuple wherever it stands, on the CPU and on the GPU:
 
 ```tsx
-import { tuple } from "@wcandillon/retine";
+import { tuple } from "ombre";
 
 const pair: [number, number] = [cell.x, 1]; // a literal needs its type
 const same = tuple(cell.x, 1); // tuple does not
@@ -361,7 +361,7 @@ let same = array<f32, 2>(_cell.x, 1.0);
 ```
 
 **Methods forget the length.** TypeScript types `map` on a tuple as an array.
-Rétine types it as a tuple of the same length, and `filter` keeps its items in place: see [Arrays](./arrays.mdx#tuples).
+Ombre types it as a tuple of the same length, and `filter` keeps its items in place: see [Arrays](./arrays.mdx#tuples).
 
 `colors` is that `map`, over [`color`](#colors): given five colors, it returns five vectors.
 
@@ -582,7 +582,7 @@ fn sample_2(_a1: vec2f, _ctx: Ctx) -> vec4f { /* reads grid_ink */ }
 ```
 
 TypeScript checks the call, and WGSL never sees a type parameter.
-[Pond](https://wcandillon.github.io/retine/examples/pond) reads the height of its water between cells the same way.
+[Pond](https://wcandillon.github.io/ombre/examples/pond) reads the height of its water between cells the same way.
 
 ## JSX elements
 

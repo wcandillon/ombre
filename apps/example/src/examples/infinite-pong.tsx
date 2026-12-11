@@ -5,7 +5,7 @@
 // cell that is not its own: each one carves its territory out of the others'.
 //
 // The original moves each ball on the GPU, one thread per ball, and the ball
-// writes the cells it claims straight into the board. A Rétine pass only
+// writes the cells it claims straight into the board. An Ombre pass only
 // writes its own cell, so each step of the game is two passes: one per ball,
 // which moves it and says which cells it claims, then one per cell of the
 // board, which takes the color of a ball that claimed it. The picture is a
@@ -30,7 +30,7 @@ import {
   type RenderContext,
   type Vec2,
   type Vec3,
-} from "@wcandillon/retine";
+} from "ombre";
 
 // --- Parameters (edit me): the sliders of the original ------------------------
 

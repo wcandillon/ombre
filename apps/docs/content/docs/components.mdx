@@ -137,7 +137,7 @@ The pixels of an empty tile never enter a loop: they run `Grass`.
 In the picture above, 743 of the 2040 tiles render `Grass`.
 The others keep 1.2 drawings on average, and never more than 2: a pixel loops over a handful of drawings instead of 120.
 
-This is [Meadow](https://wcandillon.github.io/retine/examples/meadow) in the playground, where the flowers sway in a breeze.
+This is [Meadow](https://wcandillon.github.io/ombre/examples/meadow) in the playground, where the flowers sway in a breeze.
 It lays out its scene in units of a 1080p picture, and adds a `scale` prop to turn them into pixels.
 
 ## State that stays on the GPU
@@ -170,7 +170,7 @@ water = ripple(water);
 Nothing is read back between the passes. `water.size` is the size of the grid, and `.at()` clamps to its edges.
 
 A simulation is then a few small functions, each a pass, called in a loop on the CPU.
-In [Pond](https://wcandillon.github.io/retine/examples/pond), three steps per frame ripple the water under the rain, and a fourth pass draws it in flat bands, with water lilies that bob on its slope:
+In [Pond](https://wcandillon.github.io/ombre/examples/pond), three steps per frame ripple the water under the rain, and a fourth pass draws it in flat bands, with water lilies that bob on its slope:
 
 ![Water lilies, white and pink with yellow hearts, and pads alone, on rings of ripples drawn in flat bands of blue](/images/examples/pond.png)
 

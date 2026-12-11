@@ -14,7 +14,7 @@
 // The drawings, and the `Drawings` that draws them, are Meadow's, from
 // ./drawings.
 
-import { color, compute, vec2, type Color, type List, type RenderContext, type Vec2, type Vec4 } from "@wcandillon/retine";
+import { color, compute, vec2, type Color, type List, type RenderContext, type Vec2, type Vec4 } from "ombre";
 
 import { disc, Drawings, REACH, solid, TILE, type Drawing, type Shape } from "./drawings";
 import { ring, scallop, type Petal } from "./flowers";

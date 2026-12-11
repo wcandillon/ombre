@@ -14,11 +14,11 @@ out
 install-state.gz
 
 # What the compiler writes when a test or the playground compiles a program
-.retine/
+.ombre/
 
 # A failed image snapshot leaves these next to the baseline
 *.test.png
 *.diff.png
 
 # Copied from the root before packing (see prepack)
-packages/retine/README.md
+packages/ombre/README.md

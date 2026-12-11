@@ -111,7 +111,7 @@ A GPU allows 8 storage buffers in a compute shader, so the compiler refuses a pa
 The size of a pass is two whole numbers, computed on the CPU when it runs.
 When they are known when compiling, as `[960, 540]` is, they are pasted into the shader: `vec2u(960u, 540u)` above.
 Otherwise the size is one more field of `Values`, and one shader serves every size.
-In [Meadow](https://wcandillon.github.io/retine/examples/meadow), the picture is as large as the canvas:
+In [Meadow](https://wcandillon.github.io/ombre/examples/meadow), the picture is as large as the canvas:
 
 ```wgsl
 struct Values {

@@ -28,7 +28,7 @@ import {
   type RenderContext,
   type Vec2,
   type Vec3,
-} from "@wcandillon/retine";
+} from "ombre";
 
 import {
   colorAt,

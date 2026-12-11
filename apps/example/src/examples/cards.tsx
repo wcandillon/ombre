@@ -2,7 +2,7 @@
 // and Stickers are drawn on. A pixel finds the card it is on; the example
 // draws that card's flower, in the card's frame.
 
-import { abs, mix, step, vec2, vec4, type Vec2, type Vec3 } from "@wcandillon/retine";
+import { abs, mix, step, vec2, vec4, type Vec2, type Vec3 } from "ombre";
 
 import { coverage, roundedRect } from "./flowers";
 

@@ -6,7 +6,7 @@
 // turn the camera yourself.
 //
 // The original moves each voxel by scattering it: a voxel adds itself, with
-// atomics, to the 27 voxels around where its velocity takes it. A Rétine pass
+// atomics, to the 27 voxels around where its velocity takes it. An Ombre pass
 // only writes its own cell, and has no atomics: so the scatter is turned
 // around, into a gather. Each voxel looks at the voxels that can reach it and
 // adds up what each one sends it, with the same weights. It only looks two
@@ -42,7 +42,7 @@ import {
   type Vec2,
   type Vec3,
   type Vec4,
-} from "@wcandillon/retine";
+} from "ombre";
 
 // --- Parameters (edit me) -----------------------------------------------------
 

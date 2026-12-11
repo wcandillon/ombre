@@ -1,16 +1,16 @@
 ---
 title: Hello World
-description: Your first Rétine program
+description: Your first Ombre program
 ---
 
-Rétine is a small language inside TypeScript, compiled ahead of time to JavaScript and WGSL.
+Ombre is a small language inside TypeScript, compiled ahead of time to JavaScript and WGSL.
 You write a single program, and its execution crosses two boundaries: from the CPU to the GPU, and from one GPU pass to the next.
 Two pieces of syntax tell the compiler about them, one for each question it has to answer: `"use gpu"` says **where** a function runs, and JSX says **when** a call is made.
 
 ## Install
 
 ```sh
-npm install @wcandillon/retine
+npm install ombre
 ```
 
 ## A first program
@@ -51,7 +51,7 @@ That function returns an element, `<Drawings drawings={drawings} paper={paper} /
 
 ## Setting up a project
 
-To run the program above, Rétine requires:
+To run the program above, Ombre requires:
 
 - **WebGPU, where the app runs.** A program runs as compute passes on a `GPUDevice`: in a browser that has WebGPU, or in Node through Dawn (the [`webgpu`](https://www.npmjs.com/package/webgpu) package).
 - **Node, where the app is built.** The compiler uses TypeScript's type checker, so programs are compiled ahead of time. What it outputs is plain JavaScript and WGSL, and needs neither Node nor TypeScript.
@@ -66,7 +66,7 @@ A program writes `p - c` on vectors. For that to type-check in your editor, use 
 { "devDependencies": { "typescript": "npm:tsover@^5.9.11" } }
 ```
 
-If the rest of your app uses React's JSX, start each program with `/** @jsxImportSource @wcandillon/retine */`.
+If the rest of your app uses React's JSX, start each program with `/** @jsxImportSource ombre */`.
 
 ### The bundler plugin
 
@@ -75,9 +75,9 @@ The plugin compiles programs when your app is built:
 ```ts
 // vite.config.ts
 import { defineConfig } from "vite";
-import { vite as retine } from "@wcandillon/retine/unplugin";
+import { vite as ombre } from "ombre/unplugin";
 
-export default defineConfig({ plugins: [retine()] });
+export default defineConfig({ plugins: [ombre()] });
 ```
 
 [Compiler](./compiler.mdx#the-bundler-plugin) has the other bundlers, and which files the plugin compiles.
@@ -89,7 +89,7 @@ For a pass of colors, `data` holds them as floats, four per pixel, row by row:
 
 ```ts
 // main.ts
-import { configure } from "@wcandillon/retine";
+import { configure } from "ombre";
 
 import { render } from "./hello";
 
@@ -135,7 +135,7 @@ export const render = (time: number) => {
 Every frame makes new closures, and a pass uploads them.
 Nothing is recompiled: the shader was written once, when the app was built.
 A second flower is two more items in the array. A new kind of shape, a star for instance, is a new shader.
-Shaders are compiled ahead of time, so they cannot be recompiled while the app runs. If you need runtime compilation, [let us know](https://github.com/wcandillon/retine/issues).
+Shaders are compiled ahead of time, so they cannot be recompiled while the app runs. If you need runtime compilation, [let us know](https://github.com/wcandillon/ombre/issues).
 
 ## The second boundary
 
@@ -165,12 +165,12 @@ Read the whole program as one function, partially applied at each boundary: `flo
 
 ## Try it in the playground
 
-The [playground](https://wcandillon.github.io/retine/examples/hello-world) has every example, next to the picture it draws.
+The [playground](https://wcandillon.github.io/ombre/examples/hello-world) has every example, next to the picture it draws.
 They build on each other, from this flower to a pond in the rain: one feature at a time.
 The tabs under the picture show what the compiler made of it: the WGSL of each pass, and the JavaScript left on the CPU.
 
-From [Flowers](https://wcandillon.github.io/retine/examples/flowers) on, an example writes out what it teaches and imports what an earlier one taught: the shapes from `./flowers`, the page of cards from `./cards`, Hello World's drawings from `./drawings`.
-Rétine has no imports yet: the playground pastes those modules into the program before it compiles it.
+From [Flowers](https://wcandillon.github.io/ombre/examples/flowers) on, an example writes out what it teaches and imports what an earlier one taught: the shapes from `./flowers`, the page of cards from `./cards`, Hello World's drawings from `./drawings`.
+Ombre has no imports yet: the playground pastes those modules into the program before it compiles it.
 Each one has a tab next to the program, where it can be edited too.
 
 The site runs the examples as they were compiled when it was built.
@@ -182,7 +182,7 @@ yarn workspace example dev
 
 ### A playground program
 
-A playground program exports `render`, called every frame with a [`RenderContext`](https://github.com/wcandillon/retine/blob/main/packages/retine/src/context.ts):
+A playground program exports `render`, called every frame with a [`RenderContext`](https://github.com/wcandillon/ombre/blob/main/packages/ombre/src/context.ts):
 
 ```tsx
 export const render = ({ time, frame, mouse, width, height, scale }: RenderContext) => ...
@@ -223,5 +223,5 @@ Each example has a link named after it, to share it: `/examples/hello-world`, `/
 
 ## Where it comes from
 
-Rétine started as a thought experiment: what would a shading language look like if it had been TypeScript from the start?
+Ombre started as a thought experiment: what would a shading language look like if it had been TypeScript from the start?
 It is the running version of that question, small enough to read in an afternoon.

@@ -1,9 +1,9 @@
 ---
 title: Use Cases
-description: What a Rétine program is good at, shown with flowers. Closures as data, styles from one distance, tile binning, and state that stays on the GPU.
+description: What an Ombre program is good at, shown with flowers. Closures as data, styles from one distance, tile binning, and state that stays on the GPU.
 ---
 
-A Rétine program is a few compute passes, each over a grid, with data that crosses from the CPU to the GPU and from one pass to the next.
+An Ombre program is a few compute passes, each over a grid, with data that crosses from the CPU to the GPU and from one pass to the next.
 The examples of the playground are flowers, and each one shows one thing that shape makes easy.
 
 This page goes through them: what each one shows, and the part of the program that shows it.
@@ -30,7 +30,7 @@ const drawings: Drawing[] = [
 
 A new flower, or a flower moved, is new data: nothing is recompiled.
 [Hello World](./hello-world.mdx) builds this program step by step.
-In the playground: [Hello World](https://wcandillon.github.io/retine/examples/hello-world).
+In the playground: [Hello World](https://wcandillon.github.io/ombre/examples/hello-world).
 
 ### Kinds of plants
 
@@ -71,7 +71,7 @@ for (const { at, size, angle, plant } of garden) {
 
 WGSL has no function pointers. A plant crosses as its kind and what it captured, and `plant(...)` is a `switch` on the kind: see [Closures](./closures.mdx).
 A dahlia and a cornflower are two daisies: one kind, two sets of captures.
-In the playground: [Garden](https://wcandillon.github.io/retine/examples/garden).
+In the playground: [Garden](https://wcandillon.github.io/ombre/examples/garden).
 
 ### Flowers from a seed
 
@@ -100,7 +100,7 @@ for (const layer of flower.layers) {
 ![Eight flowers on eight cards, each one drawn from a seed: pointed petals, round petals, scalloped discs, stars and stamens](/images/examples/wildflowers.png)
 
 A new flower is a new seed: the shader never changes.
-In the playground: [Wildflowers](https://wcandillon.github.io/retine/examples/wildflowers). Press a card to plant another flower.
+In the playground: [Wildflowers](https://wcandillon.github.io/ombre/examples/wildflowers). Press a card to plant another flower.
 
 ## Styles from one distance
 
@@ -119,7 +119,7 @@ const fill = (dst: Vec3, d: number, px: number, color: Vec3) => {
 };
 ```
 
-These functions are not part of Rétine: the examples share them in a module of the playground, `flowers.tsx`, with the shapes, the operators and the rings below.
+These functions are not part of Ombre: the examples share them in a module of the playground, `flowers.tsx`, with the shapes, the operators and the rings below.
 Four examples draw flowers with them, each in another style.
 
 ### Shapes combined like numbers
@@ -143,7 +143,7 @@ const dahlia = (dst: Vec3, p: Vec2, px: number, c: Palette) => {
 
 ![Four flowers on four cards: blue, pink, yellow and green](/images/examples/four-flowers.png)
 
-In the playground: [Flowers](https://wcandillon.github.io/retine/examples/flowers).
+In the playground: [Flowers](https://wcandillon.github.io/ombre/examples/flowers).
 
 ### Inks that multiply
 
@@ -161,7 +161,7 @@ Each plate slips a little, so no ink lands exactly where the last one did.
 
 ![Four flowers printed in pink, yellow, aqua and blue, slightly out of register](/images/examples/misprint.png)
 
-In the playground: [Misprint](https://wcandillon.github.io/retine/examples/misprint).
+In the playground: [Misprint](https://wcandillon.github.io/ombre/examples/misprint).
 
 ### Bands of one distance
 
@@ -182,7 +182,7 @@ for (let j = 0; j <= BANDS; j++) {
 
 ![Four flowers, each ringed by bands of its own shape](/images/examples/echoes.png)
 
-In the playground: [Echoes](https://wcandillon.github.io/retine/examples/echoes).
+In the playground: [Echoes](https://wcandillon.github.io/ombre/examples/echoes).
 
 ### Grown, shrunk and moved
 
@@ -200,7 +200,7 @@ color = fill(color, shape, px, body);
 ![Four die-cut flower stickers with white borders and flat shadows](/images/examples/stickers.png)
 
 There is no blur: every layer is a distance and a color.
-In the playground: [Stickers](https://wcandillon.github.io/retine/examples/stickers).
+In the playground: [Stickers](https://wcandillon.github.io/ombre/examples/stickers).
 
 ## Tile binning
 
@@ -241,7 +241,7 @@ A tile that no flower reaches hands its pixels another component, `Grass`, and t
 `List<Drawing, 32>` gives each tile room for 32 drawings: see [Arrays](./arrays.mdx#choosing-the-capacity).
 
 [Components](./components.mdx) builds this step by step.
-In the playground: [Meadow](https://wcandillon.github.io/retine/examples/meadow).
+In the playground: [Meadow](https://wcandillon.github.io/ombre/examples/meadow).
 
 ## State that stays on the GPU
 
@@ -295,8 +295,8 @@ export const render = ({ time, mouse, width, height, scale }: RenderContext) => 
 
 The water never leaves the GPU. Only the loop runs on the CPU.
 The picture is a fourth pass: it draws the height in flat bands, like contour lines, and the lilies bob on its slope.
-In the playground: [Pond](https://wcandillon.github.io/retine/examples/pond).
+In the playground: [Pond](https://wcandillon.github.io/ombre/examples/pond).
 
 ## Larger programs
 
-Ray marching, fluids, reaction-diffusion, jump flooding and splatting run as Rétine programs too: they live in the [test suite](https://github.com/wcandillon/retine/tree/main/packages/retine/src/__tests__/programs).
+Ray marching, fluids, reaction-diffusion, jump flooding and splatting run as Ombre programs too: they live in the [test suite](https://github.com/wcandillon/ombre/tree/main/packages/ombre/src/__tests__/programs).

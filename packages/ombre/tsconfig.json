@@ -1,0 +1,27 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM"],
+    "declaration": false,
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "outDir": "dist",
+    "rootDir": "src",
+    // The fixtures are programs: their JSX is the language's, not React's.
+    "jsx": "react-jsx",
+    "jsxImportSource": "ombre",
+    "paths": {
+      "ombre": ["./src/index.ts"],
+      "ombre/jsx-runtime": ["./src/jsx-runtime.ts"]
+    },
+    "types": ["@webgpu/types", "jest", "node"]
+  },
+  "include": ["src"],
+  "exclude": ["node_modules", "dist"]
+}

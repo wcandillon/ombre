@@ -21,7 +21,7 @@ import {
   type Vec2,
   type Vec3,
   type Vec4,
-} from "@wcandillon/retine";
+} from "ombre";
 
 import { onCard, type Card } from "./cards";
 import { capsule, circle, fill, fold, next, place, ring, scallop, smoothUnion, star, TAU, type Petal } from "./flowers";

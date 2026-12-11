@@ -26,7 +26,7 @@ import {
   type RenderContext,
   type Vec2,
   type Vec4,
-} from "@wcandillon/retine";
+} from "ombre";
 
 import { disc, Drawings, solid, TILE, touches, type Drawing, type Shade, type Shape } from "./drawings";
 import { ring, TAU } from "./flowers";
